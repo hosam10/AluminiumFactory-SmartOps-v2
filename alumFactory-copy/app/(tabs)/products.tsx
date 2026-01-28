@@ -1,0 +1,1422 @@
+import { DashboardToolbar } from '@/components/dashboard-toolbar';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { IconSymbol } from '@/components/ui/icon-symbol';
+import { PREDEFINED_FORMULA_LABELS } from '@/constants/formula-labels';
+import { Colors } from '@/constants/theme';
+import { useData, type CustomFormula } from '@/contexts/data-context';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { validateFormula } from '@/utils/formula-evaluator';
+import React, { useRef, useState } from 'react';
+import { Alert, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+
+export default function ProductsScreen() {
+  const colorScheme = useColorScheme();
+  const { products, addProduct, updateProduct, deleteProduct } = useData();
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<string | null>(null);
+  const [formData, setFormData] = useState({
+    productNum: '',
+    productName: '',
+    price: '',
+    customFormulas: [] as CustomFormula[],
+  });
+  const [formulaModalVisible, setFormulaModalVisible] = useState(false);
+  const [editingFormula, setEditingFormula] = useState<CustomFormula | null>(null);
+  const [selectedLabel, setSelectedLabel] = useState<string>('');
+  const [formulaData, setFormulaData] = useState({
+    formula: '',
+  });
+  const formulaInputRef = useRef<TextInput>(null);
+  const [formulaCursorPosition, setFormulaCursorPosition] = useState(0);
+  const [formulaSelection, setFormulaSelection] = useState<{ start: number; end: number } | null>(null);
+  const isProgrammaticInsertRef = useRef(false);
+
+  const resetForm = () => {
+    setFormData({
+      productNum: '',
+      productName: '',
+      price: '',
+      customFormulas: [],
+    });
+    setEditingProduct(null);
+  };
+
+  const resetFormulaForm = () => {
+    setFormulaData({
+      formula: '',
+    });
+    setEditingFormula(null);
+    setSelectedLabel('');
+    setFormulaCursorPosition(0);
+    setFormulaSelection(null);
+    isProgrammaticInsertRef.current = false;
+  };
+
+  const openAddModal = () => {
+    resetForm();
+    setModalVisible(true);
+  };
+
+  const openEditModal = (productId: string) => {
+    const product = products.find(p => p.id === productId);
+    if (product) {
+      setFormData({
+        productNum: product.productNum,
+        productName: product.productName,
+        price: product.price,
+        customFormulas: product.customFormulas || [],
+      });
+      setEditingProduct(productId);
+      setModalVisible(true);
+    }
+  };
+
+  const openAddFormulaModal = (label?: string) => {
+    if (label) {
+      setSelectedLabel(label);
+      // Check if formula already exists for this label
+      const existing = formData.customFormulas.find(f => f.label === label);
+      if (existing) {
+        const formula = existing.formula;
+        setFormulaData({ formula });
+        setEditingFormula(existing);
+        // Set cursor to end of formula
+        const cursorPos = formula.length;
+        setFormulaCursorPosition(cursorPos);
+        setFormulaSelection({ start: cursorPos, end: cursorPos });
+      } else {
+        setFormulaData({ formula: '' });
+        setEditingFormula(null);
+        setFormulaCursorPosition(0);
+        setFormulaSelection({ start: 0, end: 0 });
+      }
+    } else {
+      resetFormulaForm();
+    }
+    setFormulaModalVisible(true);
+  };
+
+  const closeFormulaModal = () => {
+    setFormulaModalVisible(false);
+    resetFormulaForm();
+  };
+
+
+  const handleSaveFormula = () => {
+    if (!selectedLabel) {
+      Alert.alert('Error', 'Please select a formula label');
+      return;
+    }
+
+    if (!formulaData.formula.trim()) {
+      Alert.alert('Error', 'Please enter the calculation formula');
+      return;
+    }
+
+    const validation = validateFormula(formulaData.formula);
+    if (!validation.valid) {
+      Alert.alert('Invalid Formula', validation.error || 'Please check your formula');
+      return;
+    }
+
+    const newFormula: CustomFormula = editingFormula
+      ? { ...editingFormula, label: selectedLabel, formula: formulaData.formula }
+      : { id: Date.now().toString(), label: selectedLabel, formula: formulaData.formula };
+
+    // Remove existing formula with same label (to avoid duplicates)
+    let filteredFormulas;
+    if (editingFormula) {
+      // When editing, remove the old formula by ID
+      filteredFormulas = formData.customFormulas.filter(f => f.id !== editingFormula.id);
+    } else {
+      // When adding new, remove any existing formula with the same label
+      filteredFormulas = formData.customFormulas.filter(f => f.label !== selectedLabel);
+    }
+    const updatedFormulas = [...filteredFormulas, newFormula];
+
+    const newFormData = { ...formData, customFormulas: updatedFormulas };
+    setFormData(newFormData);
+    closeFormulaModal();
+    Alert.alert('Success', editingFormula ? 'Formula updated successfully' : 'Formula added successfully');
+  };
+
+  const handleDeleteFormula = (formulaId: string) => {
+    setFormData({
+      ...formData,
+      customFormulas: formData.customFormulas.filter(f => f.id !== formulaId),
+    });
+  };
+
+  const closeModal = () => {
+    setModalVisible(false);
+    resetForm();
+  };
+
+  const handleSave = () => {
+    if (!formData.productNum.trim() || !formData.productName.trim() || !formData.price.trim()) {
+      Alert.alert('Error', 'Please fill in all fields');
+      return;
+    }
+
+    if (isNaN(parseFloat(formData.price))) {
+      Alert.alert('Error', 'Price must be a valid number');
+      return;
+    }
+
+    if (editingProduct) {
+      updateProduct(editingProduct, {
+        productNum: formData.productNum,
+        productName: formData.productName,
+        price: formData.price,
+        customFormulas: formData.customFormulas,
+      });
+      Alert.alert('Success', 'Product updated successfully');
+    } else {
+      const newProduct = {
+        id: Date.now().toString(),
+        productNum: formData.productNum,
+        productName: formData.productName,
+        price: formData.price,
+        customFormulas: formData.customFormulas || [],
+      };
+      addProduct(newProduct);
+      Alert.alert('Success', 'Product added successfully');
+    }
+    closeModal();
+  };
+
+  const handleDelete = (productId: string) => {
+    Alert.alert(
+      'Delete Product',
+      'Are you sure you want to delete this product?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            deleteProduct(productId);
+            Alert.alert('Success', 'Product deleted successfully');
+          },
+        },
+      ]
+    );
+  };
+
+  const colors = Colors[colorScheme ?? 'light'];
+  const [expandedProducts, setExpandedProducts] = useState<Set<string>>(new Set());
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Filter products based on search query
+  const filteredProducts = products.filter((product) => {
+    const query = searchQuery.toLowerCase();
+    return (
+      product.productNum.toLowerCase().includes(query) ||
+      product.productName.toLowerCase().includes(query) ||
+      product.price.toLowerCase().includes(query)
+    );
+  });
+
+  // Print/Export function
+  const handlePrint = async () => {
+    try {
+      let content = 'PRODUCTS REPORT\n';
+      content += '='.repeat(50) + '\n\n';
+      content += `Generated: ${new Date().toLocaleString()}\n`;
+      content += `Total Products: ${filteredProducts.length}\n\n`;
+      content += '-'.repeat(50) + '\n\n';
+
+      filteredProducts.forEach((product, index) => {
+        content += `${index + 1}. Product #${product.productNum}\n`;
+        content += `   Name: ${product.productName}\n`;
+        content += `   Price: $${parseFloat(product.price).toFixed(2)}\n`;
+        if (product.customFormulas && product.customFormulas.length > 0) {
+          content += `   Formulas: ${product.customFormulas.length}\n`;
+        }
+        content += '\n';
+      });
+
+      if (Platform.OS === 'web') {
+        // For web, open print dialog
+        const printWindow = window.open('', '_blank');
+        if (printWindow) {
+          printWindow.document.write(`
+            <html>
+              <head><title>Products Report</title></head>
+              <body>
+                <pre style="font-family: monospace; padding: 20px;">${content}</pre>
+                <script>window.print();</script>
+              </body>
+            </html>
+          `);
+          printWindow.document.close();
+        }
+      } else {
+        // For mobile, use Share API
+        await Share.share({
+          message: content,
+          title: 'Products Report',
+        });
+      }
+    } catch {
+      Alert.alert('Error', 'Failed to generate report');
+    }
+  };
+
+  return (
+    <ThemedView style={styles.container}>
+      <ThemedView style={styles.header}>
+        <ThemedText type="title" style={styles.title}>Products</ThemedText>
+        <TouchableOpacity
+          style={[styles.addButton, { backgroundColor: colors.tint }]}
+          onPress={openAddModal}
+        >
+          <IconSymbol name="plus" size={24} color="#fff" />
+          <ThemedText style={styles.addButtonText}>Add Product</ThemedText>
+        </TouchableOpacity>
+      </ThemedView>
+
+      <DashboardToolbar />
+
+      <ThemedView style={styles.searchContainer}>
+        <ThemedView style={[styles.searchInputContainer, { borderColor: colors.icon + '40' }]}>
+          <IconSymbol name="magnifyingglass" size={20} color={colors.icon} style={styles.searchIcon} />
+          <TextInput
+            style={[styles.searchInput, { color: colors.text }]}
+            placeholder="Search products..."
+            placeholderTextColor={colors.icon}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearButton}>
+              <IconSymbol name="xmark.circle.fill" size={20} color={colors.icon} />
+            </TouchableOpacity>
+          )}
+        </ThemedView>
+        <TouchableOpacity
+          style={[styles.printButton, { backgroundColor: colors.tint }]}
+          onPress={handlePrint}
+        >
+          <IconSymbol name="printer" size={20} color="#fff" />
+        </TouchableOpacity>
+      </ThemedView>
+
+      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+        {filteredProducts.length === 0 ? (
+          <ThemedView style={styles.emptyContainer}>
+            <IconSymbol name="cube.box" size={64} color={colors.icon} />
+            <ThemedText style={styles.emptyText}>
+              {searchQuery ? 'No products found' : 'No products yet'}
+            </ThemedText>
+            <ThemedText style={styles.emptySubtext}>
+              {searchQuery ? 'Try a different search term' : 'Tap &quot;Add Product&quot; to get started'}
+            </ThemedText>
+          </ThemedView>
+        ) : (
+          filteredProducts.map((product) => (
+            <ThemedView 
+              key={product.id} 
+              style={[styles.productCard, { borderColor: colors.icon + '40' }]}
+            >
+              <ThemedView style={styles.productInfo}>
+                <ThemedView style={styles.productRow}>
+                  <ThemedText style={styles.label}>Product #:</ThemedText>
+                  <ThemedText style={styles.value}>{product.productNum}</ThemedText>
+                </ThemedView>
+                <ThemedView style={styles.productRow}>
+                  <ThemedText style={styles.label}>Name:</ThemedText>
+                  <ThemedText style={styles.value}>{product.productName}</ThemedText>
+                </ThemedView>
+                <ThemedView style={styles.productRow}>
+                  <ThemedText style={styles.label}>Price:</ThemedText>
+                  <ThemedText style={[styles.value, styles.priceText]}>
+                    ${parseFloat(product.price).toFixed(2)}
+                  </ThemedText>
+                </ThemedView>
+                {product.customFormulas && product.customFormulas.length > 0 && (
+                  <ThemedView style={styles.productRow}>
+                    <ThemedText style={styles.label}>Custom Formulas:</ThemedText>
+                    <ThemedText style={[styles.value, styles.formulaCountText]}>
+                      {product.customFormulas.length} formula{product.customFormulas.length !== 1 ? 's' : ''}
+                    </ThemedText>
+                  </ThemedView>
+                )}
+              </ThemedView>
+
+              {product.customFormulas && product.customFormulas.length > 0 && (
+                <TouchableOpacity
+                  style={styles.viewFormulasButton}
+                  onPress={() => {
+                    const newExpanded = new Set(expandedProducts);
+                    if (newExpanded.has(product.id)) {
+                      newExpanded.delete(product.id);
+                    } else {
+                      newExpanded.add(product.id);
+                    }
+                    setExpandedProducts(newExpanded);
+                  }}
+                >
+                  <ThemedText style={[styles.viewFormulasButtonText, { color: colors.tint }]}>
+                    {expandedProducts.has(product.id) ? 'Hide Formulas' : 'View Formulas'}
+                  </ThemedText>
+                  <ThemedText style={{ color: colors.tint, fontSize: 16 }}>
+                    {expandedProducts.has(product.id) ? '▼' : '▶'}
+                  </ThemedText>
+                </TouchableOpacity>
+              )}
+
+              {expandedProducts.has(product.id) && product.customFormulas && product.customFormulas.length > 0 && (
+                <ThemedView style={[styles.formulasPreview, { borderColor: colors.icon + '40' }]}>
+                  <ThemedText style={styles.formulasPreviewTitle}>Custom Formulas:</ThemedText>
+                  {product.customFormulas.map((formula) => (
+                    <ThemedView key={formula.id} style={styles.formulaPreviewItem}>
+                      <ThemedText style={styles.formulaPreviewLabel}>{formula.label}:</ThemedText>
+                      <ThemedText style={styles.formulaPreviewFormula}>{formula.formula}</ThemedText>
+                    </ThemedView>
+                  ))}
+                  <ThemedText style={styles.formulasPreviewHint}>
+                    Click &quot;Edit&quot; to modify formulas
+                  </ThemedText>
+                </ThemedView>
+              )}
+
+              <ThemedView style={styles.actions}>
+                <TouchableOpacity
+                  style={[styles.actionButton, styles.editButton]}
+                  onPress={() => openEditModal(product.id)}
+                >
+                  <IconSymbol name="pencil" size={20} color="#fff" />
+                  <ThemedText style={styles.actionButtonText}>Edit</ThemedText>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionButton, styles.deleteButton]}
+                  onPress={() => handleDelete(product.id)}
+                >
+                  <IconSymbol name="trash" size={20} color="#fff" />
+                  <ThemedText style={styles.actionButtonText}>Delete</ThemedText>
+                </TouchableOpacity>
+              </ThemedView>
+            </ThemedView>
+          ))
+        )}
+      </ScrollView>
+
+      <Modal
+        visible={modalVisible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={closeModal}
+      >
+        <ThemedView style={styles.modalOverlay}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.modalContent}>
+            <ThemedView style={styles.modalHeader}>
+              <ThemedText type="subtitle">
+                {editingProduct ? 'Edit Product' : 'Add Product'}
+              </ThemedText>
+              <TouchableOpacity onPress={closeModal}>
+                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
+              </TouchableOpacity>
+            </ThemedView>
+
+            <ScrollView 
+              style={styles.modalScrollView}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+            >
+              <ThemedView style={styles.form}>
+                <ThemedView style={styles.inputGroup}>
+                  <ThemedText style={styles.inputLabel}>Product Number</ThemedText>
+                <TextInput
+                  style={[styles.input, { 
+                    color: colors.text, 
+                    borderColor: colors.icon,
+                    backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
+                  }]}
+                  placeholder="Enter product number"
+                  placeholderTextColor={colors.icon}
+                  value={formData.productNum}
+                  onChangeText={(text) => setFormData({ ...formData, productNum: text })}
+                />
+              </ThemedView>
+
+              <ThemedView style={styles.inputGroup}>
+                <ThemedText style={styles.inputLabel}>Product Name</ThemedText>
+                <TextInput
+                  style={[styles.input, { 
+                    color: colors.text, 
+                    borderColor: colors.icon,
+                    backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
+                  }]}
+                  placeholder="Enter product name"
+                  placeholderTextColor={colors.icon}
+                  value={formData.productName}
+                  onChangeText={(text) => setFormData({ ...formData, productName: text })}
+                />
+              </ThemedView>
+
+              <ThemedView style={styles.inputGroup}>
+                <ThemedText style={styles.inputLabel}>Price</ThemedText>
+                <TextInput
+                  style={[styles.input, { 
+                    color: colors.text, 
+                    borderColor: colors.icon,
+                    backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
+                  }]}
+                  placeholder="Enter price"
+                  placeholderTextColor={colors.icon}
+                  value={formData.price}
+                  onChangeText={(text) => setFormData({ ...formData, price: text })}
+                  keyboardType="decimal-pad"
+                />
+              </ThemedView>
+
+              <ThemedView style={styles.formulasSection}>
+                <ThemedText style={styles.inputLabel}>Calculation Formulas</ThemedText>
+                <ThemedText style={styles.formulasSectionHint}>
+                  Add calculation formulas for each measurement type. Use &quot;length&quot; and &quot;width&quot; as variables.
+                </ThemedText>
+                
+                <ScrollView 
+                  style={styles.predefinedFormulasScroll}
+                  nestedScrollEnabled={true}
+                  showsVerticalScrollIndicator={true}
+                >
+                  <ThemedView style={styles.predefinedFormulasList}>
+                    {PREDEFINED_FORMULA_LABELS.map((label) => {
+                      const existingFormula = formData.customFormulas.find(f => f.label === label);
+                      return (
+                        <ThemedView key={label} style={[styles.predefinedFormulaItem, { borderColor: colors.icon + '40' }]}>
+                          <ThemedView style={styles.predefinedFormulaContent}>
+                            <ThemedText style={styles.predefinedFormulaLabel}>{label}</ThemedText>
+                            {existingFormula ? (
+                              <ThemedText style={styles.predefinedFormulaValue}>{existingFormula.formula}</ThemedText>
+                            ) : (
+                              <ThemedText style={styles.predefinedFormulaPlaceholder}>No formula added</ThemedText>
+                            )}
+                          </ThemedView>
+                          <TouchableOpacity
+                            style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#e0e0e0' }]}
+                            onPress={() => openAddFormulaModal(label)}
+                          >
+                            <IconSymbol 
+                              name={existingFormula ? "pencil" : "plus"} 
+                              size={16} 
+                              color={existingFormula ? "#fff" : colors.text} 
+                            />
+                            <ThemedText style={[styles.predefinedFormulaButtonText, { color: existingFormula ? "#fff" : colors.text }]}>
+                              {existingFormula ? 'Edit' : 'Add'}
+                            </ThemedText>
+                          </TouchableOpacity>
+                          {existingFormula && (
+                            <TouchableOpacity
+                              style={styles.predefinedFormulaDeleteButton}
+                              onPress={() => handleDeleteFormula(existingFormula.id)}
+                            >
+                              <IconSymbol name="trash" size={16} color="#d32f2f" />
+                            </TouchableOpacity>
+                          )}
+                        </ThemedView>
+                      );
+                    })}
+                  </ThemedView>
+                </ScrollView>
+              </ThemedView>
+
+                <ThemedView style={styles.modalActions}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalButton, 
+                      { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }
+                    ]}
+                    onPress={closeModal}
+                  >
+                    <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, { backgroundColor: colors.tint }]}
+                    onPress={handleSave}
+                  >
+                    <ThemedText style={[styles.modalButtonText, { color: '#fff' }]}>
+                      {editingProduct ? 'Update' : 'Add'}
+                    </ThemedText>
+                  </TouchableOpacity>
+                </ThemedView>
+              </ThemedView>
+            </ScrollView>
+          </ThemedView>
+        </ThemedView>
+      </Modal>
+
+      {/* Formula Modal */}
+      <Modal
+        visible={formulaModalVisible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => {
+          setFormulaModalVisible(false);
+          resetFormulaForm();
+        }}
+      >
+        <ThemedView style={styles.modalOverlay}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.modalContent}>
+            <ThemedView style={styles.modalHeader}>
+              <ThemedText type="subtitle">
+                {editingFormula ? 'Edit Formula' : 'Add Formula'}
+              </ThemedText>
+              <TouchableOpacity
+                onPress={() => {
+                  setFormulaModalVisible(false);
+                  resetFormulaForm();
+                }}
+              >
+                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
+              </TouchableOpacity>
+            </ThemedView>
+
+            <ThemedView style={styles.form}>
+              <ThemedView style={styles.inputGroup}>
+                <ThemedText style={styles.inputLabel}>Measurement Type</ThemedText>
+                <ThemedView style={[styles.labelDisplay, { 
+                  backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5',
+                  borderColor: colors.icon
+                }]}>
+                  <ThemedText style={[styles.labelDisplayText, { color: colors.text }]}>
+                    {selectedLabel || 'Select a measurement type'}
+                  </ThemedText>
+                </ThemedView>
+                {!selectedLabel && (
+                  <ScrollView style={styles.labelPickerScroll} nestedScrollEnabled>
+                    <ThemedView style={styles.labelPicker}>
+                      {PREDEFINED_FORMULA_LABELS.map((label) => (
+                        <TouchableOpacity
+                          key={label}
+                          style={[styles.labelOption, { 
+                            backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0',
+                            borderColor: colors.icon
+                          }]}
+                          onPress={() => {
+                            setSelectedLabel(label);
+                            const existing = formData.customFormulas.find(f => f.label === label);
+                            if (existing) {
+                              setFormulaData({ formula: existing.formula });
+                              setEditingFormula(existing);
+                            } else {
+                              setFormulaData({ formula: '' });
+                              setEditingFormula(null);
+                            }
+                          }}
+                        >
+                          <ThemedText style={styles.labelOptionText}>{label}</ThemedText>
+                        </TouchableOpacity>
+                      ))}
+                    </ThemedView>
+                  </ScrollView>
+                )}
+              </ThemedView>
+
+              <ThemedView style={styles.inputGroup}>
+                <ThemedText style={styles.inputLabel}>Calculation Formula *</ThemedText>
+                <ThemedView style={styles.formulaInputContainer}>
+                  <TextInput
+                    ref={formulaInputRef}
+                    style={[styles.input, styles.formulaInput, { 
+                      color: colors.text, 
+                      borderColor: colors.icon,
+                      backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5',
+                      textAlign: 'left',
+                    }]}
+                    placeholder="e.g., length - 200, width + 50, (width - 30) / 2"
+                    placeholderTextColor={colors.icon}
+                    value={formulaData.formula}
+                    onChangeText={(text) => {
+                      setFormulaData({ ...formulaData, formula: text });
+                      // If this is natural typing (not programmatic), don't interfere with cursor
+                      if (!isProgrammaticInsertRef.current) {
+                        setFormulaSelection(null); // Let React Native handle cursor
+                      }
+                    }}
+                    onSelectionChange={(e) => {
+                      const { start } = e.nativeEvent.selection;
+                      setFormulaCursorPosition(start);
+                      // Only update selection if we're not doing programmatic insert
+                      if (!isProgrammaticInsertRef.current) {
+                        setFormulaSelection(null);
+                      }
+                    }}
+                    selection={formulaSelection || undefined}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="default"
+                  />
+                </ThemedView>
+                
+                {/* Quick Insert Buttons */}
+                <ThemedView style={styles.formulaButtonsContainer}>
+                  <ThemedText style={styles.formulaButtonsLabel}>Quick Insert:</ThemedText>
+                  <ThemedView style={styles.formulaButtonsRow}>
+                    <TouchableOpacity
+                      style={[styles.formulaInsertButton, { backgroundColor: colors.tint + '20', borderColor: colors.tint }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = 'length';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        // Focus the input and set cursor position
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={[styles.formulaInsertButtonText, { color: colors.tint }]}>length</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaInsertButton, { backgroundColor: colors.tint + '20', borderColor: colors.tint }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = 'width';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={[styles.formulaInsertButtonText, { color: colors.tint }]}>width</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = '+';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      {/* <ThemedText style={styles.formulaOperatorButtonText}>+</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = '-';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={styles.formulaOperatorButtonText}>-</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = '*';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={styles.formulaOperatorButtonText}>×</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = '/';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={styles.formulaOperatorButtonText}>÷</ThemedText>
+                    </TouchableOpacity>
+                  </ThemedView>
+                  <ThemedView style={styles.formulaButtonsRow}>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = '(';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    > */}
+                      <ThemedText style={styles.formulaOperatorButtonText}>(</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = ')';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={styles.formulaOperatorButtonText}>)</ThemedText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      onPress={() => {
+                        isProgrammaticInsertRef.current = true;
+                        const insertText = ' ';
+                        const newFormula = formulaData.formula.slice(0, formulaCursorPosition) + 
+                                          insertText + 
+                                          formulaData.formula.slice(formulaCursorPosition);
+                        const newCursorPos = formulaCursorPosition + insertText.length;
+                        setFormulaData({ ...formulaData, formula: newFormula });
+                        setFormulaCursorPosition(newCursorPos);
+                        setFormulaSelection({ start: newCursorPos, end: newCursorPos });
+                        setTimeout(() => {
+                          formulaInputRef.current?.focus();
+                          isProgrammaticInsertRef.current = false;
+                        }, 100);
+                      }}
+                    >
+                      <ThemedText style={styles.formulaOperatorButtonText}>Space</ThemedText>
+                    </TouchableOpacity>
+                  </ThemedView>
+                </ThemedView>
+                
+                <ThemedText style={styles.formulaHint}>
+                  Click buttons above to insert variables and operators. Examples: length - 200, width + 50, (width - 30) / 2
+                </ThemedText>
+              </ThemedView>
+
+              <ThemedView style={styles.modalActions}>
+                <TouchableOpacity
+                  style={[
+                    styles.modalButton, 
+                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }
+                  ]}
+                  onPress={closeFormulaModal}
+                >
+                  <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.modalButton, 
+                    { backgroundColor: selectedLabel ? colors.tint : '#ccc' }
+                  ]}
+                  onPress={handleSaveFormula}
+                  disabled={!selectedLabel}
+                >
+                  <ThemedText style={[styles.modalButtonText, { color: '#fff' }]}>
+                    {editingFormula ? 'Update' : 'Add'}
+                  </ThemedText>
+                </TouchableOpacity>
+              </ThemedView>
+            </ThemedView>
+          </ThemedView>
+        </ThemedView>
+      </Modal>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    gap: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+  },
+  addButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    gap: 8,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.2,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 4,
+      },
+    }),
+  },
+  addButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    gap: 12,
+    alignItems: 'center',
+  },
+  searchInputContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    minHeight: 48,
+  },
+  searchIcon: {
+    marginRight: 12,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 16,
+    paddingVertical: 0,
+  },
+  clearButton: {
+    padding: 4,
+    marginLeft: 8,
+  },
+  printButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 20,
+    gap: 16,
+    paddingBottom: 40,
+  },
+  emptyContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 80,
+    paddingHorizontal: 40,
+  },
+  emptyText: {
+    fontSize: 24,
+    fontWeight: '700',
+    marginTop: 24,
+    letterSpacing: -0.3,
+  },
+  emptySubtext: {
+    fontSize: 16,
+    marginTop: 12,
+    opacity: 0.6,
+    textAlign: 'center',
+  },
+  productCard: {
+    padding: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 16,
+    gap: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
+  },
+  productInfo: {
+    gap: 12,
+  },
+  productRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    opacity: 0.65,
+    letterSpacing: 0.2,
+  },
+  value: {
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  priceText: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#0a7ea4',
+    letterSpacing: 0.3,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 4,
+  },
+  actionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    gap: 8,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
+  },
+  editButton: {
+    backgroundColor: '#0a7ea4',
+  },
+  deleteButton: {
+    backgroundColor: '#d32f2f',
+  },
+  actionButtonText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    borderRadius: 24,
+    padding: 28,
+    width: '100%',
+    maxWidth: 520,
+    maxHeight: '90%',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.35,
+        shadowRadius: 24,
+      },
+      android: {
+        elevation: 24,
+      },
+    }),
+  },
+  modalScrollView: {
+    flex: 1,
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 24,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    opacity: 0.1,
+  },
+  form: {
+    gap: 20,
+  },
+  inputGroup: {
+    gap: 10,
+  },
+  inputLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    marginBottom: 2,
+  },
+  formulaInputContainer: {
+    direction: 'ltr' as any,
+  },
+  formulaInput: {
+    textAlign: 'left',
+    writingDirection: 'ltr' as any,
+  },
+  input: {
+    borderWidth: 1.5,
+    borderRadius: 12,
+    padding: 16,
+    fontSize: 16,
+    minHeight: 52,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 24,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(128, 128, 128, 0.2)',
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
+  },
+  modalButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+  formulasSection: {
+    marginTop: 16,
+    gap: 12,
+  },
+  formulasHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  addFormulaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    gap: 4,
+  },
+  addFormulaButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  noFormulasText: {
+    fontSize: 12,
+    opacity: 0.7,
+    fontStyle: 'italic',
+    padding: 8,
+  },
+  formulasList: {
+    gap: 8,
+  },
+  formulaItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  formulaItemContent: {
+    flex: 1,
+    gap: 4,
+  },
+  formulaLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  formulaText: {
+    fontSize: 12,
+    opacity: 0.7,
+    fontFamily: 'monospace',
+  },
+  formulaActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  formulaActionButton: {
+    padding: 4,
+  },
+  formulaButtonsContainer: {
+    marginTop: 12,
+    gap: 8,
+  },
+  formulaButtonsLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  formulaButtonsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  formulaInsertButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1.5,
+  },
+  formulaInsertButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  formulaOperatorButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 6,
+    minWidth: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formulaOperatorButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  formulaHint: {
+    fontSize: 11,
+    opacity: 0.6,
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
+  formulaCountText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0a7ea4',
+  },
+  viewFormulasButton: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    marginTop: 8,
+    borderRadius: 8,
+    backgroundColor: '#f5f5f5',
+  },
+  viewFormulasButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  formulasPreview: {
+    marginTop: 8,
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+  },
+  formulasPreviewTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  formulaPreviewItem: {
+    paddingVertical: 6,
+    gap: 4,
+  },
+  formulaPreviewLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    opacity: 0.8,
+  },
+  formulaPreviewFormula: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+    opacity: 0.7,
+    marginLeft: 8,
+  },
+  formulasPreviewHint: {
+    fontSize: 11,
+    opacity: 0.6,
+    fontStyle: 'italic',
+    marginTop: 4,
+  },
+  formulasSectionHint: {
+    fontSize: 12,
+    opacity: 0.7,
+    marginBottom: 12,
+    fontStyle: 'italic',
+  },
+  predefinedFormulasScroll: {
+    maxHeight: 300,
+    marginTop: 8,
+  },
+  predefinedFormulasList: {
+    gap: 8,
+  },
+  predefinedFormulaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+  },
+  predefinedFormulaContent: {
+    flex: 1,
+    gap: 4,
+  },
+  predefinedFormulaLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  predefinedFormulaValue: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+    opacity: 0.8,
+  },
+  predefinedFormulaPlaceholder: {
+    fontSize: 12,
+    opacity: 0.5,
+    fontStyle: 'italic',
+  },
+  predefinedFormulaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    gap: 4,
+  },
+  predefinedFormulaButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  predefinedFormulaDeleteButton: {
+    padding: 4,
+  },
+  labelDisplay: {
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  labelDisplayText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  labelPickerScroll: {
+    maxHeight: 200,
+  },
+  labelPicker: {
+    gap: 8,
+  },
+  labelOption: {
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  labelOptionText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+});
+
