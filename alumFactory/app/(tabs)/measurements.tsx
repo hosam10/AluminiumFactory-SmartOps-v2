@@ -79,7 +79,7 @@ const CUTTING_SHAPE_BY_LABEL: Record<string, 'no-spike' | 'spike-both' | 'spike-
   'תפס למרחקיה במזוזה מורחקת  (1 לכל 500 מ"מ)': 'no-spike',
   'כנף – עליון/תחתון': 'no-spike',
   'כנף עליון/תחתון': 'spike-right-up', // תווית זו מופיעה רק במוצר 7600
-  'כנף – צד': 'no-spike',
+  'כנף – צד': 'spike-both',
   'מכסה לכנף/תחתון (מאולגן)': 'no-spike',
   'מכסה לשולב': 'no-spike',
   'מכסה למסילה תחתונה': 'no-spike',
@@ -116,6 +116,9 @@ const CUTTING_SHAPE_BY_LABEL: Record<string, 'no-spike' | 'spike-both' | 'spike-
   'כנף רשת – שולב / כנף תריס – שולב': 'no-spike',
   'מעבר לרשת – רוחב': 'spike-both',
   'מעבר לרשת – גובה': 'spike-both',
+  'מכסה לנתיב-תחתון (מאולגן)': 'no-spike',
+  'כנף אמצעית – עליון/תחתון': 'no-spike',
+  'תומך למסילה תחתונה': 'no-spike',
 };
 
 // SVG מוטמע להדפסה (תואם ל-assets: no-spike.png, spike-both.png, spike-left.png, spike-right.png, spike-right-up.png) – גודל קטן ל-PDF
@@ -398,6 +401,63 @@ const TABLE_ORDER_7600_2_NETIVIM_2_KANAFIM_RESHET = [
   'רוחב זיגוג',
   'גובה זיגוג',
 ];
+// דלת הזזה 7600 - 3 נתיבים - 2 כנפיים זכוכית, כנף אחת רשת (זיגוג 5+0.76+5 מ"מ)
+const PRODUCT_NAME_7600_3_2GLASS_1RESHET = 'דלת הזזה 7600 - 3 נתיבים - 2 כנפיים זכוכית, כנף אחת רשת (זיגוג 5+0.76+5 מ"מ)';
+const TABLE_ORDER_7600_3_2GLASS_1RESHET = [
+  'מסילה עליונה',
+  'מזוזה',
+  'שתל למזוזה',
+  'מסילה תחתונה',
+  'מכסה לכנף/תחתון (מאולגן)',
+  'כנף עליון/תחתון',
+  'כנף – צד',
+  'שולב',
+  'מכסה לשולב',
+  'שולב מחוזק',
+  'כנף רשת – עליון/תחתון',
+  'כנף רשת – צד',
+  'הלבשה חיצונית רוחב',
+  'הלבשה חיצונית גובה',
+  'רוחב זיגוג',
+  'גובה זיגוג',
+];
+// דלת הזזה 7600 - 3 נתיבים, 3 כנפיים (זיגוג 8 מ"מ)
+const PRODUCT_NAME_7600_3_3KANAFIM = 'דלת הזזה 7600 - 3 נתיבים, 3 כנפיים (זיגוג 8 מ"מ)';
+const TABLE_ORDER_7600_3_3KANAFIM = [
+  'מסילה עליונה',
+  'מזוזה',
+  'מסילה תחתונה',
+  'מכסה לנתיב-תחתון (מאולגן)',
+  'כנף עליון/תחתון',
+  'כנף – צד',
+  'כנף אמצעית – עליון/תחתון',
+  'שולב',
+  'מכסה לשולב',
+  'שולב מחוזק',
+  'הלבשה חיצונית רוחב',
+  'הלבשה חיצונית גובה',
+  'רוחב זיגוג',
+  'גובה זיגוג',
+];
+// חלון הזזה 7600 - 3 נתיבים, 3 כנפיים (מסילה תחתונה 45 מ"מ, זיגוג 24 מ"מ)
+const PRODUCT_NAME_7600_3_3KANAFIM_45MM = 'חלון הזזה 7600 - 3 נתיבים, 3 כנפיים (מסילה תחתונה 45 מ"מ, זיגוג 24 מ"מ )';
+const TABLE_ORDER_7600_3_3KANAFIM_45MM = [
+  'מסילה עליונה',
+  'מזוזה',
+  'מסילה תחתונה',
+  'תומך למסילה תחתונה',
+  'מכסה לנתיב-תחתון (מאולגן)',
+  'כנף עליון/תחתון',
+  'כנף – צד',
+  'כנף אמצעית – עליון/תחתון',
+  'שולב',
+  'מכסה לשולב',
+  'מכסה למסילה תחתונה',
+  'הלבשה חיצונית רוחב',
+  'הלבשה חיצונית גובה',
+  'רוחב זיגוג',
+  'גובה זיגוג',
+];
 const PRODUCT_NAME_5_3GLASS_2RESHET = 'חלון הזזה 1700 - 5 נתיבים - 3 כנפיים זכוכית 6 מ"מ, 2 כנפיים רשת';
 // סדר עמודות למוצר 5 נתיבים 3 זכוכית 2 רשת. זיגוג כמות 3.
 const TABLE_ORDER_1700_5_3GLASS_2RESHET = [
@@ -515,10 +575,16 @@ function normalizeLabelForCutting(l: string): string {
     .trim();
 }
 
+/** תוויות שבמוצר באוהאוס (7600) מקבלות spike-both */
+const BAUHAUS_SPIKE_BOTH_LABELS = ['כנף – צד', 'כנף לרשת באוהאוס רוחב', 'כנף לרשת באוהאוס גובה', 'כנף רשת מקצועית גובה'];
+
 /** צורת חיתוך לפי תווית (להדפסה/PDF). "כנף עליון/תחתון" (7600) → spike-right-up מהמיפוי; שאר צורות מ-SVG */
 function getCuttingShapeHtmlForLabel(label: string, productName?: string, productNum?: string): string {
   const labelNorm = normalizeLabelForCutting(label);
-  let shape: 'no-spike' | 'spike-both' | 'spike-left' | 'spike-right' | 'spike-right-up' = (CUTTING_SHAPE_BY_LABEL[label] ?? CUTTING_SHAPE_BY_LABEL[labelNorm] ?? 'no-spike');
+  const isBauhaus = productNum === '7600-2-netivim-2-kanafim-reshet-bauhaus' || (typeof productName === 'string' && productName.includes('7600') && productName.includes('באוהאוס'));
+  let shape: 'no-spike' | 'spike-both' | 'spike-left' | 'spike-right' | 'spike-right-up' =
+    (isBauhaus && BAUHAUS_SPIKE_BOTH_LABELS.includes(label)) ? 'spike-both'
+    : (CUTTING_SHAPE_BY_LABEL[label] ?? CUTTING_SHAPE_BY_LABEL[labelNorm] ?? 'no-spike');
   if (shape === 'spike-right-up') return cuttingSpikeRightUpImgHtml(); // PNG ל-PDF
   const svg = shape === 'spike-both' ? CUTTING_SPIKE_BOTH_SVG
     : shape === 'spike-left' ? CUTTING_SPIKE_LEFT_SVG
@@ -808,9 +874,18 @@ export default function MeasurementsScreen() {
                 { id: 'glazing-7600-kavua-h', label: 'גובה זיגוג', formula: 'hight1-163', quantity: 1, profileNumber: undefined as string | undefined },
                 { id: 'glazing-7600-kavua-fw', label: 'רוחב זיגוג לקבוע', formula: 'width/2-37', quantity: 1, profileNumber: undefined as string | undefined },
                 { id: 'glazing-7600-kavua-fh', label: 'גובה זיגוג לקבוע', formula: 'hight2-28.5', quantity: 1, profileNumber: undefined as string | undefined },
+              ] : productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET ? [
+                { id: 'glazing-7600-3-2-1-w', label: 'רוחב זיגוג', formula: 'width/2-67', quantity: 1, profileNumber: undefined as string | undefined },
+                { id: 'glazing-7600-3-2-1-h', label: 'גובה זיגוג', formula: 'length-146', quantity: 1, profileNumber: undefined as string | undefined },
+              ] : productName === PRODUCT_NAME_7600_3_3KANAFIM ? [
+                { id: 'glazing-7600-3-3-w', label: 'רוחב זיגוג', formula: 'width/3-45', quantity: 1, profileNumber: undefined as string | undefined },
+                { id: 'glazing-7600-3-3-h', label: 'גובה זיגוג', formula: 'length-146', quantity: 1, profileNumber: undefined as string | undefined },
+              ] : productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM ? [
+                { id: 'glazing-7600-3-3-45-w', label: 'רוחב זיגוג', formula: 'width/3-45', quantity: 1, profileNumber: undefined as string | undefined },
+                { id: 'glazing-7600-3-3-45-h', label: 'גובה זיגוג', formula: 'length-162', quantity: 1, profileNumber: undefined as string | undefined },
               ] : [];
               const hasGlazingFromApi = product?.customFormulas?.some((f: { label?: string }) => f.label === 'רוחב זיגוג' || f.label === 'גובה זיגוג');
-              const productForPdf = ((productName === PRODUCT_NAME_MONOBLOK_30_6MM || productName === PRODUCT_NAME_4_NETIVIM_14MM || productName === PRODUCT_NAME_4_2GLASS_2TRIS_1200 || productName === PRODUCT_NAME_5_2GLASS_RESHET_2TRIS_1200 || productName === PRODUCT_NAME_5_3GLASS_2RESHET || productName === PRODUCT_NAME_KIS_2_IDENTICAL_TRIS_1200 || productName === PRODUCT_NAME_KIS_DOUBLE_2_IDENTICAL_TRIS_1200 || productName === PRODUCT_NAME_KIS_3_IDENTICAL_RESHET_TRIS_1200 || productName === PRODUCT_NAME_KIS_DOUBLE_3_IDENTICAL_RESHET_TRIS_1200 || productName === PRODUCT_NAME_7600_2_NETIVIM_2_KANAFIM_RESHET || productName === PRODUCT_NAME_7600_2_KAVUA_TACHTON_RESHET) && product && !hasGlazingFromApi && glazingDefaults.length > 0)
+              const productForPdf = ((productName === PRODUCT_NAME_MONOBLOK_30_6MM || productName === PRODUCT_NAME_4_NETIVIM_14MM || productName === PRODUCT_NAME_4_2GLASS_2TRIS_1200 || productName === PRODUCT_NAME_5_2GLASS_RESHET_2TRIS_1200 || productName === PRODUCT_NAME_5_3GLASS_2RESHET || productName === PRODUCT_NAME_KIS_2_IDENTICAL_TRIS_1200 || productName === PRODUCT_NAME_KIS_DOUBLE_2_IDENTICAL_TRIS_1200 || productName === PRODUCT_NAME_KIS_3_IDENTICAL_RESHET_TRIS_1200 || productName === PRODUCT_NAME_KIS_DOUBLE_3_IDENTICAL_RESHET_TRIS_1200 || productName === PRODUCT_NAME_7600_2_NETIVIM_2_KANAFIM_RESHET || productName === PRODUCT_NAME_7600_2_KAVUA_TACHTON_RESHET || productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET || productName === PRODUCT_NAME_7600_3_3KANAFIM || productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM) && product && !hasGlazingFromApi && glazingDefaults.length > 0)
                 ? { ...product, customFormulas: [...(product.customFormulas || []), ...glazingDefaults] }
                 : product;
               const productCategory = product?.category || category;
@@ -863,6 +938,15 @@ export default function MeasurementsScreen() {
               if (productName === PRODUCT_NAME_7600_2_KAVUA_TACHTON_RESHET) {
                 formulaLabels = TABLE_ORDER_7600_2_KAVUA_TACHTON_RESHET.filter(l => formulaLabels.includes(l)).concat(formulaLabels.filter(l => !TABLE_ORDER_7600_2_KAVUA_TACHTON_RESHET.includes(l)));
               }
+              if (productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET) {
+                formulaLabels = TABLE_ORDER_7600_3_2GLASS_1RESHET.filter(l => formulaLabels.includes(l)).concat(formulaLabels.filter(l => !TABLE_ORDER_7600_3_2GLASS_1RESHET.includes(l)));
+              }
+              if (productName === PRODUCT_NAME_7600_3_3KANAFIM) {
+                formulaLabels = TABLE_ORDER_7600_3_3KANAFIM.filter(l => formulaLabels.includes(l)).concat(formulaLabels.filter(l => !TABLE_ORDER_7600_3_3KANAFIM.includes(l)));
+              }
+              if (productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM) {
+                formulaLabels = TABLE_ORDER_7600_3_3KANAFIM_45MM.filter(l => formulaLabels.includes(l)).concat(formulaLabels.filter(l => !TABLE_ORDER_7600_3_3KANAFIM_45MM.includes(l)));
+              }
               const hasBauhausGlazingLabels = formulaLabels.includes('רוחב זיגוג') && ['גובה זיגוג פאנל 1', 'גובה זיגוג פאנל 2', 'גובה זיגוג פאנל 3', 'גובה זיגוג פאנל 4'].every(p => formulaLabels.includes(p));
               if (productName === PRODUCT_NAME_7600_2_BAUHAUS || (typeof productName === 'string' && productName.includes('7600') && productName.includes('באוהאוס')) || product?.productNum === '7600-2-netivim-2-kanafim-reshet-bauhaus' || hasBauhausGlazingLabels) {
                 formulaLabels = TABLE_ORDER_7600_2_BAUHAUS.filter(l => formulaLabels.includes(l)).concat(formulaLabels.filter(l => !TABLE_ORDER_7600_2_BAUHAUS.includes(l)));
@@ -901,7 +985,8 @@ export default function MeasurementsScreen() {
                 if (productName === PRODUCT_NAME_4_NETIVIM_14MM) return 4;
                 if (kisGlazingQty !== undefined) return kisGlazingQty;
                 if (is5_3glass_2reshet) return 3;
-                if (productName === PRODUCT_NAME_4_2GLASS_2TRIS_1200 || productName === PRODUCT_NAME_5_2GLASS_RESHET_2TRIS_1200) return 2;
+                if (productName === PRODUCT_NAME_4_2GLASS_2TRIS_1200 || productName === PRODUCT_NAME_5_2GLASS_RESHET_2TRIS_1200 || productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET) return 2;
+                if (productName === PRODUCT_NAME_7600_3_3KANAFIM || productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM) return 3;
                 return Math.max(1, (firstQuantities['רוחב זיגוג'] ?? 0) + (firstQuantities['גובה זיגוג'] ?? 0));
               })();
               const combinedFixedGlazingQty = isKavua3Product ? 3 : Math.max(1, (firstQuantities['רוחב זיגוג לקבוע'] ?? 0) + (firstQuantities['גובה זיגוג לקבוע'] ?? 0));
@@ -1742,6 +1827,15 @@ export default function MeasurementsScreen() {
             ] : measurement.productName === PRODUCT_NAME_7600_2_NETIVIM_2_KANAFIM_RESHET && product ? [
               { id: 'glazing-7600-2', label: 'רוחב זיגוג', formula: 'width/2-67', quantity: 2, profileNumber: undefined as string | undefined },
               { id: 'glazing-h-7600-2', label: 'גובה זיגוג', formula: 'length-162', quantity: 2, profileNumber: undefined as string | undefined },
+            ] : measurement.productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET && product ? [
+              { id: 'glazing-7600-3-2-1-w', label: 'רוחב זיגוג', formula: 'width/2-67', quantity: 1, profileNumber: undefined as string | undefined },
+              { id: 'glazing-7600-3-2-1-h', label: 'גובה זיגוג', formula: 'length-146', quantity: 1, profileNumber: undefined as string | undefined },
+            ] : measurement.productName === PRODUCT_NAME_7600_3_3KANAFIM && product ? [
+              { id: 'glazing-7600-3-3-w', label: 'רוחב זיגוג', formula: 'width/3-45', quantity: 1, profileNumber: undefined as string | undefined },
+              { id: 'glazing-7600-3-3-h', label: 'גובה זיגוג', formula: 'length-146', quantity: 1, profileNumber: undefined as string | undefined },
+            ] : measurement.productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM && product ? [
+              { id: 'glazing-7600-3-3-45-w', label: 'רוחב זיגוג', formula: 'width/3-45', quantity: 1, profileNumber: undefined as string | undefined },
+              { id: 'glazing-7600-3-3-45-h', label: 'גובה זיגוג', formula: 'length-162', quantity: 1, profileNumber: undefined as string | undefined },
             ] : (measurement.productName === PRODUCT_NAME_7600_2_BAUHAUS || product?.productNum === '7600-2-netivim-2-kanafim-reshet-bauhaus') && product ? [
               { id: 'glazing-bauhaus-w', label: 'רוחב זיגוג', formula: 'width/2-67', quantity: 1, profileNumber: undefined as string | undefined },
               { id: 'glazing-bauhaus-p1', label: 'גובה זיגוג פאנל 1', formula: 'length-84', quantity: 1, profileNumber: undefined as string | undefined },
@@ -1750,7 +1844,7 @@ export default function MeasurementsScreen() {
               { id: 'glazing-bauhaus-p4', label: 'גובה זיגוג פאנל 4', formula: 'length-73', quantity: 1, profileNumber: undefined as string | undefined },
             ] : [];
             const hasGlazing = product?.customFormulas?.some((f: { label?: string }) => f.label === 'רוחב זיגוג' || f.label === 'גובה זיגוג' || f.label === 'גובה זיגוג פאנל 1');
-            const productForCard = ((measurement.productName === PRODUCT_NAME_MONOBLOK_30_6MM || measurement.productName === PRODUCT_NAME_4_NETIVIM_14MM || measurement.productName === PRODUCT_NAME_4_2GLASS_2TRIS_1200 || measurement.productName === PRODUCT_NAME_5_2GLASS_RESHET_2TRIS_1200 || measurement.productName === PRODUCT_NAME_5_3GLASS_2RESHET || measurement.productName === PRODUCT_NAME_KIS_2_IDENTICAL_TRIS_1200 || measurement.productName === PRODUCT_NAME_KIS_DOUBLE_2_IDENTICAL_TRIS_1200 || measurement.productName === PRODUCT_NAME_KIS_3_IDENTICAL_RESHET_TRIS_1200 || measurement.productName === PRODUCT_NAME_KIS_DOUBLE_3_IDENTICAL_RESHET_TRIS_1200 || measurement.productName === PRODUCT_NAME_7600_2_NETIVIM_2_KANAFIM_RESHET || measurement.productName === PRODUCT_NAME_7600_2_BAUHAUS || product?.productNum === '7600-2-netivim-2-kanafim-reshet-bauhaus') && product && !hasGlazing && glazingForCard.length > 0)
+            const productForCard = ((measurement.productName === PRODUCT_NAME_MONOBLOK_30_6MM || measurement.productName === PRODUCT_NAME_4_NETIVIM_14MM || measurement.productName === PRODUCT_NAME_4_2GLASS_2TRIS_1200 || measurement.productName === PRODUCT_NAME_5_2GLASS_RESHET_2TRIS_1200 || measurement.productName === PRODUCT_NAME_5_3GLASS_2RESHET || measurement.productName === PRODUCT_NAME_KIS_2_IDENTICAL_TRIS_1200 || measurement.productName === PRODUCT_NAME_KIS_DOUBLE_2_IDENTICAL_TRIS_1200 || measurement.productName === PRODUCT_NAME_KIS_3_IDENTICAL_RESHET_TRIS_1200 || measurement.productName === PRODUCT_NAME_KIS_DOUBLE_3_IDENTICAL_RESHET_TRIS_1200 || measurement.productName === PRODUCT_NAME_7600_2_NETIVIM_2_KANAFIM_RESHET || measurement.productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET || measurement.productName === PRODUCT_NAME_7600_3_3KANAFIM || measurement.productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM || measurement.productName === PRODUCT_NAME_7600_2_BAUHAUS || product?.productNum === '7600-2-netivim-2-kanafim-reshet-bauhaus') && product && !hasGlazing && glazingForCard.length > 0)
               ? { ...product, customFormulas: [...(product.customFormulas || []), ...glazingForCard] }
               : product;
             const isExpanded = expandedMeasurements.has(measurement.id);
@@ -1782,6 +1876,12 @@ export default function MeasurementsScreen() {
                 ? TABLE_ORDER_7600_2_NETIVIM_2_KANAFIM_RESHET.filter(l => calcKeys.includes(l)).concat(calcKeys.filter(l => !TABLE_ORDER_7600_2_NETIVIM_2_KANAFIM_RESHET.includes(l)))
                 : measurement.productName === PRODUCT_NAME_7600_2_KAVUA_TACHTON_RESHET
                 ? TABLE_ORDER_7600_2_KAVUA_TACHTON_RESHET.filter(l => calcKeys.includes(l)).concat(calcKeys.filter(l => !TABLE_ORDER_7600_2_KAVUA_TACHTON_RESHET.includes(l)))
+                : measurement.productName === PRODUCT_NAME_7600_3_2GLASS_1RESHET
+                ? TABLE_ORDER_7600_3_2GLASS_1RESHET.filter(l => calcKeys.includes(l)).concat(calcKeys.filter(l => !TABLE_ORDER_7600_3_2GLASS_1RESHET.includes(l)))
+                : measurement.productName === PRODUCT_NAME_7600_3_3KANAFIM
+                ? TABLE_ORDER_7600_3_3KANAFIM.filter(l => calcKeys.includes(l)).concat(calcKeys.filter(l => !TABLE_ORDER_7600_3_3KANAFIM.includes(l)))
+                : measurement.productName === PRODUCT_NAME_7600_3_3KANAFIM_45MM
+                ? TABLE_ORDER_7600_3_3KANAFIM_45MM.filter(l => calcKeys.includes(l)).concat(calcKeys.filter(l => !TABLE_ORDER_7600_3_3KANAFIM_45MM.includes(l)))
                 : measurement.productName === PRODUCT_NAME_7600_2_BAUHAUS || product?.productNum === '7600-2-netivim-2-kanafim-reshet-bauhaus'
                 ? TABLE_ORDER_7600_2_BAUHAUS.filter(l => calcKeys.includes(l)).concat(calcKeys.filter(l => !TABLE_ORDER_7600_2_BAUHAUS.includes(l)))
                 : calcKeys;
