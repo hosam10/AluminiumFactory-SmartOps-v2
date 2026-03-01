@@ -7,6 +7,27 @@ const MeasurementType = require('../models/MeasurementType');
 
 const router = express.Router();
 
+// Parse formula string (type_id:formula:label:qty#profile_number) to object
+function parseFormulaString(f) {
+  const hashIdx = f.indexOf('#');
+  const profileNumber = hashIdx >= 0 ? f.substring(hashIdx + 1) : '';
+  const main = hashIdx >= 0 ? f.substring(0, hashIdx) : f;
+  const parts = main.split(':');
+  const typeId = parts[0];
+  const qty = parts[parts.length - 1];
+  const label = parts.length >= 3 ? parts[parts.length - 2] : '';
+  // מבנה: type_id:formula:label:qty – הנוסחה היא חלק 1 בלבד (לא לכלול את התווית)
+  const formula = parts.length === 4 ? (parts[1] || '') : (parts.length > 4 ? parts.slice(1, -2).join(':') : (parts[1] || ''));
+  return {
+    id: typeId,
+    type_id: typeId,
+    label: label || '',
+    formula: formula || '',
+    quantity: qty ? parseInt(qty, 10) : 1,
+    profileNumber: profileNumber || undefined,
+  };
+}
+
 // All routes require authentication
 router.use(protect);
 
@@ -19,7 +40,7 @@ router.get('/', async (req, res) => {
       `SELECT p.*, 
        c.name as category_name,
        GROUP_CONCAT(
-         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he) 
+         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he, ':', IFNULL(pf.quantity, 1), '#', IFNULL(pf.profile_number, ''))
          SEPARATOR '||'
        ) as formulas
        FROM products p
@@ -30,18 +51,29 @@ router.get('/', async (req, res) => {
        ORDER BY p.created_at DESC`
     );
     
+    const parseFormula = (f) => {
+      const hashIdx = f.indexOf('#');
+      const profileNumber = hashIdx >= 0 ? f.substring(hashIdx + 1) : '';
+      const main = hashIdx >= 0 ? f.substring(0, hashIdx) : f;
+      const parts = main.split(':');
+      const typeId = parts[0];
+      const qty = parts[parts.length - 1];
+      const label = parts.length >= 3 ? parts[parts.length - 2] : '';
+      const formula = parts.length === 4 ? (parts[1] || '') : (parts.length > 4 ? parts.slice(1, -2).join(':') : (parts[1] || ''));
+      const numQty = parseInt(qty, 10);
+      return {
+        id: typeId,
+        type_id: typeId,
+        label: label || '',
+        formula: formula || '',
+        quantity: (qty !== '' && qty !== undefined && qty !== null && !isNaN(numQty)) ? numQty : 1,
+        profileNumber: profileNumber || undefined,
+      };
+    };
+
     const products = rows.map(product => {
       const customFormulas = product.formulas 
-        ? product.formulas.split('||').map((f) => {
-            const [typeId, formula, label] = f.split(':');
-            // תריס הזזה is now just "yes" or "no", the three formulas are separate
-            return {
-              id: typeId,
-              type_id: typeId, // Include both for compatibility
-              label: label || '',
-              formula: formula || '',
-            };
-          })
+        ? product.formulas.split('||').map(parseFormula)
         : [];
 
       return {
@@ -78,7 +110,7 @@ router.get('/:id', async (req, res) => {
       `SELECT p.*, 
        c.name as category_name,
        GROUP_CONCAT(
-         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he) 
+         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he, ':', IFNULL(pf.quantity, 1), '#', IFNULL(pf.profile_number, ''))
          SEPARATOR '||'
        ) as formulas
        FROM products p
@@ -99,16 +131,7 @@ router.get('/:id', async (req, res) => {
 
     const product = rows[0];
     const customFormulas = product.formulas 
-      ? product.formulas.split('||').map((f) => {
-          const [typeId, formula, label] = f.split(':');
-          // תריס הזזה is now just "yes" or "no", the three formulas are separate
-          return {
-            id: typeId,
-            type_id: typeId,
-            label: label || '',
-            formula: formula || '',
-          };
-        })
+      ? product.formulas.split('||').map(parseFormulaString)
       : [];
 
     res.json({
@@ -184,9 +207,11 @@ router.post('/', [
             formulaValue = formula.formula; // "yes" or "no"
           }
           
+          const quantity = Number.isFinite(Number(formula.quantity)) ? Math.max(1, parseInt(formula.quantity, 10)) : 1;
+          const profileNumber = (formula.profileNumber != null && String(formula.profileNumber).trim() !== '') ? String(formula.profileNumber).trim() : null;
           await pool.query(
-            'INSERT INTO product_formulas (product_id, type_id, formula) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE formula = ?',
-            [productId, typeId, formulaValue, formulaValue]
+            'INSERT INTO product_formulas (product_id, type_id, formula, quantity, profile_number) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE formula = ?, quantity = ?, profile_number = ?',
+            [productId, typeId, formulaValue, quantity, profileNumber, formulaValue, quantity, profileNumber]
           );
         }
       }
@@ -197,7 +222,7 @@ router.post('/', [
       `SELECT p.*, 
        c.name as category_name,
        GROUP_CONCAT(
-         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he) 
+         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he, ':', IFNULL(pf.quantity, 1), '#', IFNULL(pf.profile_number, ''))
          SEPARATOR '||'
        ) as formulas
        FROM products p
@@ -211,16 +236,7 @@ router.post('/', [
 
     const product = rows[0];
     const formattedFormulas = product.formulas 
-      ? product.formulas.split('||').map((f) => {
-          const [typeId, formula, label] = f.split(':');
-          // תריס הזזה is now just "yes" or "no", the three formulas are separate
-          return {
-            id: typeId,
-            type_id: typeId,
-            label: label || '',
-            formula: formula || '',
-          };
-        })
+      ? product.formulas.split('||').map(parseFormulaString)
       : [];
 
     res.status(201).json({
@@ -333,9 +349,10 @@ router.put('/:id', async (req, res) => {
             formulaValue = formula.formula; // "yes" or "no"
           }
           
+          const quantity = Number.isFinite(Number(formula.quantity)) ? Math.max(1, parseInt(formula.quantity, 10)) : 1;
           await pool.query(
-            'INSERT INTO product_formulas (product_id, type_id, formula) VALUES (?, ?, ?)',
-            [req.params.id, typeId, formulaValue]
+            'INSERT INTO product_formulas (product_id, type_id, formula, quantity) VALUES (?, ?, ?, ?)',
+            [req.params.id, typeId, formulaValue, quantity]
           );
         }
       }
@@ -346,7 +363,7 @@ router.put('/:id', async (req, res) => {
       `SELECT p.*, 
        c.name as category_name,
        GROUP_CONCAT(
-         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he) 
+         CONCAT(pf.type_id, ':', pf.formula, ':', mt.name_he, ':', IFNULL(pf.quantity, 1))
          SEPARATOR '||'
        ) as formulas
        FROM products p
@@ -360,16 +377,7 @@ router.put('/:id', async (req, res) => {
 
     const product = rows[0];
     const formattedFormulas = product.formulas 
-      ? product.formulas.split('||').map((f) => {
-          const [typeId, formula, label] = f.split(':');
-          // תריס הזזה is now just "yes" or "no", the three formulas are separate
-          return {
-            id: typeId,
-            type_id: typeId,
-            label: label || '',
-            formula: formula || '',
-          };
-        })
+      ? product.formulas.split('||').map(parseFormulaString)
       : [];
 
     res.json({

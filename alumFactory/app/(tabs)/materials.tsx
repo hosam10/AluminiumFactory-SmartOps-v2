@@ -7,6 +7,7 @@ import { Colors } from '@/constants/theme';
 import { useData } from '@/contexts/data-context';
 import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useRouter } from 'expo-router';
 import { evaluateFormula } from '@/utils/formula-evaluator';
 import React, { useMemo, useState } from 'react';
 import { Alert, Dimensions, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
@@ -21,6 +22,7 @@ interface MaterialItem {
 }
 
 export default function MaterialsScreen() {
+  const router = useRouter();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const { orders, measurements, products, getOrderById, getCustomerById, isLoading } = useData();
@@ -394,13 +396,13 @@ export default function MaterialsScreen() {
       } else {
         await Share.share({
           message: content,
-          title: isHebrew ? 'הזמנת חומרים' : 'Materials Order',
+          title: language === 'he' ? 'הזמנת חומרים' : 'Materials Order',
         });
       }
     } catch (error) {
       Alert.alert(
-        isHebrew ? 'שגיאה' : 'Error',
-        isHebrew ? 'נכשל ביצירת הדפסה' : 'Failed to generate print'
+        language === 'he' ? 'שגיאה' : 'Error',
+        language === 'he' ? 'נכשל ביצירת הדפסה' : 'Failed to generate print'
       );
     }
   };
@@ -413,6 +415,16 @@ export default function MaterialsScreen() {
       </ThemedView>
 
       <DashboardToolbar />
+
+      <TouchableOpacity
+        style={[styles.profileCatalogLink, { borderColor: colors.tint + '50', backgroundColor: colors.tint + '10' }]}
+        onPress={() => router.push('/(tabs)/profile-catalog')}
+      >
+        <IconSymbol name="photo.stack" size={22} color={colors.tint} />
+        <ThemedText style={[styles.profileCatalogLinkText, { color: colors.tint }]}>
+          {language === 'he' ? 'קטלוג פרופילים – תמונות חתך' : 'Profile catalog – cross-section images'}
+        </ThemedText>
+      </TouchableOpacity>
 
       <ThemedView style={styles.searchContainer}>
         <ThemedView style={[styles.searchInputContainer, { borderColor: colors.icon + '40' }]}>
@@ -762,6 +774,21 @@ const styles = StyleSheet.create({
   },
   title: {
     marginBottom: 4,
+  },
+  profileCatalogLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  profileCatalogLinkText: {
+    fontSize: 18,
+    fontWeight: '600',
   },
   searchContainer: {
     paddingHorizontal: 20,

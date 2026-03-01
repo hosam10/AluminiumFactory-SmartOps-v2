@@ -1,8 +1,9 @@
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
+import { Colors, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/contexts/auth-context';
+import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePathname, useRouter } from 'expo-router';
 import React from 'react';
@@ -12,16 +13,16 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
 
 interface ToolbarItem {
-  label: string;
+  labelKey: string;
   route: string;
   icon: 'cube.box.fill' | 'doc.text.fill' | 'person.2.fill' | 'ruler.fill';
 }
 
 const toolbarItems: ToolbarItem[] = [
-  { label: 'Products', route: '/(tabs)/products', icon: 'cube.box.fill' },
-  { label: 'Orders', route: '/(tabs)/orders', icon: 'doc.text.fill' },
-  { label: 'Customers', route: '/(tabs)/customers', icon: 'person.2.fill' },
-  { label: 'Measurements', route: '/(tabs)/measurements', icon: 'ruler.fill' },
+  { labelKey: 'measurements.toolbar.products', route: '/(tabs)/products', icon: 'cube.box.fill' },
+  { labelKey: 'measurements.toolbar.orders', route: '/(tabs)/orders', icon: 'doc.text.fill' },
+  { labelKey: 'measurements.toolbar.customers', route: '/(tabs)/customers', icon: 'person.2.fill' },
+  { labelKey: 'measurements.toolbar.measurements', route: '/(tabs)/measurements', icon: 'ruler.fill' },
 ];
 
 export function DashboardToolbar() {
@@ -29,6 +30,7 @@ export function DashboardToolbar() {
   const pathname = usePathname();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const { t } = useLanguage();
 
   const { logout } = useAuth();
 
@@ -49,7 +51,7 @@ export function DashboardToolbar() {
   const isDashboardActive = pathname === '/(tabs)/dashboard' || pathname?.includes('/dashboard');
 
   return (
-    <ThemedView style={[styles.toolbar, { borderBottomColor: colors.icon + '40' }]}>
+    <ThemedView style={[styles.toolbar, { borderBottomColor: (colors as { border?: string }).border ?? colors.icon + '40' }]}>
       <View style={styles.toolbarContent}>
         <TouchableOpacity
           style={[
@@ -70,7 +72,7 @@ export function DashboardToolbar() {
               isDashboardActive && { color: colors.tint, fontWeight: '600' },
             ]}
           >
-            Home
+            {t('measurements.toolbar.home')}
           </ThemedText>
         </TouchableOpacity>
         {toolbarItems.map((item) => {
@@ -95,7 +97,7 @@ export function DashboardToolbar() {
                   isActive && { color: colors.tint, fontWeight: '600' },
                 ]}
               >
-                {item.label}
+                {t(item.labelKey)}
               </ThemedText>
             </TouchableOpacity>
           );
@@ -104,8 +106,8 @@ export function DashboardToolbar() {
           style={[styles.toolbarItem, styles.logoutButton]}
           onPress={handleLogout}
         >
-          <IconSymbol name="arrow.right.square" size={20} color="#d32f2f" />
-          <ThemedText style={[styles.toolbarItemText, styles.logoutText]}>Logout</ThemedText>
+          <IconSymbol name="arrow.right.square" size={20} color={(colors as { error?: string }).error ?? '#d32f2f'} />
+          <ThemedText style={[styles.toolbarItemText, { color: (colors as { error?: string }).error ?? '#d32f2f' }]}>{t('measurements.toolbar.logout')}</ThemedText>
         </TouchableOpacity>
       </View>
     </ThemedView>
@@ -114,8 +116,8 @@ export function DashboardToolbar() {
 
 const styles = StyleSheet.create({
   toolbar: {
-    paddingHorizontal: isMobile ? 12 : 20,
-    paddingVertical: isMobile ? 12 : 16,
+    paddingHorizontal: isMobile ? Spacing.md : Spacing.lg,
+    paddingVertical: isMobile ? Spacing.md : Spacing.base,
     borderBottomWidth: 1,
     ...Platform.select({
       ios: {
@@ -132,16 +134,16 @@ const styles = StyleSheet.create({
   toolbarContent: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: isMobile ? 8 : 12,
+    gap: isMobile ? Spacing.sm : Spacing.md,
     alignItems: 'center',
   },
   toolbarItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: isMobile ? 12 : 16,
-    paddingVertical: isMobile ? 8 : 10,
-    borderRadius: 12,
-    gap: isMobile ? 6 : 8,
+    paddingHorizontal: isMobile ? Spacing.md : Spacing.base,
+    paddingVertical: isMobile ? Spacing.sm : 10,
+    borderRadius: Radius.md,
+    gap: isMobile ? 6 : Spacing.sm,
     minWidth: isMobile ? 90 : 110,
     ...Platform.select({
       ios: {
@@ -156,21 +158,14 @@ const styles = StyleSheet.create({
     }),
   },
   toolbarItemText: {
-    fontSize: isMobile ? 13 : 15,
+    fontSize: isMobile ? 17 : 19,
     fontWeight: '600',
     letterSpacing: 0.2,
   },
-  homeButton: {
-    // Home button styling (no special styling needed, just for reference)
-  },
+  homeButton: {},
   logoutButton: {
     marginLeft: isMobile ? 0 : 'auto',
-    ...(isMobile && { width: '100%', marginTop: 8, justifyContent: 'center' }),
-  },
-  logoutText: {
-    color: '#d32f2f',
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    ...(isMobile && { width: '100%', marginTop: Spacing.sm, justifyContent: 'center' }),
   },
 });
 

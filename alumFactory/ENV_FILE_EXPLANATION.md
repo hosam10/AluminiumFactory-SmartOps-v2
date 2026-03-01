@@ -21,7 +21,7 @@ C:\xampp\htdocs\react-native-project\alumFactory\
 I've already created the `.env` file for you with your ChatGPT API key! It looks like this:
 
 ```env
-EXPO_PUBLIC_OPENAI_API_KEY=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
+EXPO_PUBLIC_OPENAI_API_KEY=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
 ```
 
 ## Important Notes:

@@ -1,28 +1,42 @@
 import React from 'react';
-import { Platform, StyleSheet, ScrollView } from 'react-native';
+import { Platform, StyleSheet, ScrollView, View, Pressable } from 'react-native';
+import { useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
+import { Colors, Spacing, Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useData } from '@/contexts/data-context';
 import { useAuth } from '@/contexts/auth-context';
 import { useLanguage } from '@/contexts/language-context';
+import { BrandCredit } from '@/components/brand-credit';
+
+const CARD_MIN = 220;
+const ACTION_ICON_SIZE = 52;
+
+const ACTION_ROUTES = {
+  products: '/(tabs)/products',
+  orders: '/(tabs)/orders',
+  customers: '/(tabs)/customers',
+  measurements: '/(tabs)/measurements',
+} as const;
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const { customers, orders, measurements, products } = useData();
   const { user } = useAuth();
   const { t, language } = useLanguage();
 
-  // Get user's name or fallback
   const userName = user?.name || user?.email?.split('@')[0] || (language === 'he' ? 'משתמש' : 'User');
   const factoryName = user?.factoryName;
+  const borderColor = (colors as { border?: string }).border ?? colors.icon + '40';
+  const elevatedBg = (colors as { backgroundElevated?: string }).backgroundElevated ?? colors.background;
+  const isDark = colorScheme === 'dark';
 
-  // Set RTL for Hebrew
   React.useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       document.documentElement.dir = language === 'he' ? 'rtl' : 'ltr';
@@ -30,135 +44,180 @@ export default function DashboardScreen() {
     }
   }, [language]);
 
+  const actions = [
+    { key: 'products' as const, count: products.length, icon: 'cube.box.fill' as const, label: t('dashboard.products') },
+    { key: 'orders' as const, count: orders.length, icon: 'doc.text.fill' as const, label: t('dashboard.orders') },
+    { key: 'customers' as const, count: customers.length, icon: 'person.2.fill' as const, label: t('dashboard.customers') },
+    { key: 'measurements' as const, count: measurements.length, icon: 'ruler.fill' as const, label: t('dashboard.measurements') },
+  ];
+
+  const sectionTitle = language === 'he' ? 'ניווט מהיר' : 'Quick navigation';
+
   return (
     <ThemedView style={styles.container}>
-      <ThemedView style={styles.header}>
-        <ThemedView style={styles.headerTop}>
-          <ThemedText type="title" style={styles.title}>{t('dashboard.title')}</ThemedText>
-          <LanguageSwitcher />
-        </ThemedView>
-        <ThemedText style={styles.subtitle}>
-          {language === 'he' ? 'ברוך שובך' : 'Welcome back'}, <ThemedText style={[styles.userName, { color: colors.tint }]}>{userName}</ThemedText>!
-        </ThemedText>
-        {factoryName && (
-          <ThemedText style={styles.factoryName}>
-            <IconSymbol name="building.2" size={16} color={colors.icon} /> {factoryName}
+      {/* Header – professional block with accent */}
+      <View style={[styles.headerWrap, { backgroundColor: colors.tint + '0D', borderBottomColor: borderColor }]}>
+        <View style={styles.header}>
+          <View style={styles.headerTop}>
+            <ThemedText type="display" style={[styles.title, { color: colors.text }]}>
+              {t('dashboard.title')}
+            </ThemedText>
+            <LanguageSwitcher />
+          </View>
+          <ThemedText style={[styles.welcome, { color: (colors as { textSecondary?: string }).textSecondary ?? colors.text }]}>
+            {language === 'he' ? 'ברוך שובך' : 'Welcome back'},{' '}
+            <ThemedText type="bodyStrong" style={{ color: colors.tint, fontSize: 26 }}>{userName}</ThemedText>
+            !
           </ThemedText>
-        )}
-      </ThemedView>
+          {factoryName ? (
+            <View style={[styles.factoryRow, { backgroundColor: colors.tint + '18', borderColor: colors.tint + '40' }]}>
+              <IconSymbol name="building.2" size={26} color={colors.tint} />
+              <ThemedText style={[styles.factoryName, { color: colors.text }]}>
+                {factoryName}
+              </ThemedText>
+            </View>
+          ) : null}
+        </View>
+      </View>
 
       <DashboardToolbar />
 
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-        <ThemedView style={styles.statsContainer}>
-          <ThemedView style={[styles.statCard, { borderColor: colors.icon + '40' }]}>
-            <IconSymbol name="cube.box.fill" size={32} color={colors.tint} />
-            <ThemedText type="subtitle" style={styles.statNumber}>{products.length}</ThemedText>
-            <ThemedText style={styles.statLabel}>{t('dashboard.products')}</ThemedText>
-          </ThemedView>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <ThemedText type="overline" style={[styles.sectionTitle, { color: (colors as { textSecondary?: string }).textSecondary ?? colors.text }]}>
+          {sectionTitle}
+        </ThemedText>
 
-          <ThemedView style={[styles.statCard, { borderColor: colors.icon + '40' }]}>
-            <IconSymbol name="doc.text.fill" size={32} color={colors.tint} />
-            <ThemedText type="subtitle" style={styles.statNumber}>{orders.length}</ThemedText>
-            <ThemedText style={styles.statLabel}>{t('dashboard.orders')}</ThemedText>
-          </ThemedView>
+        <View style={styles.actionsGrid}>
+          {actions.map(({ key, count, icon, label }) => (
+            <Pressable
+              key={key}
+              style={({ pressed }) => [
+                styles.actionCard,
+                {
+                  backgroundColor: elevatedBg,
+                  borderColor,
+                  opacity: pressed ? 0.94 : 1,
+                  transform: [{ scale: pressed ? 0.98 : 1 }],
+                  ...Platform.select({
+                    ios: {
+                      shadowColor: '#000',
+                      shadowOffset: { width: 0, height: 6 },
+                      shadowOpacity: isDark ? 0.25 : 0.1,
+                      shadowRadius: 16,
+                    },
+                    android: { elevation: pressed ? 3 : 6 },
+                  }),
+                },
+              ]}
+              onPress={() => router.push(ACTION_ROUTES[key] as any)}
+            >
+              <View style={[styles.actionIconWrap, { backgroundColor: colors.tint + '1A' }]}>
+                <IconSymbol name={icon} size={ACTION_ICON_SIZE} color={colors.tint} />
+              </View>
+              <ThemedText type="subtitle" style={[styles.actionLabel, { color: colors.text }]}>
+                {label}
+              </ThemedText>
+              <ThemedText style={[styles.actionCount, { color: (colors as { textSecondary?: string }).textSecondary ?? colors.text }]}>
+                {count} {language === 'he' ? 'פריטים' : 'items'}
+              </ThemedText>
+              <View style={[styles.actionChevron, { backgroundColor: colors.tint + '28' }]}>
+                <IconSymbol name="chevron.left" size={24} color={colors.tint} />
+              </View>
+            </Pressable>
+          ))}
+        </View>
 
-          <ThemedView style={[styles.statCard, { borderColor: colors.icon + '40' }]}>
-            <IconSymbol name="person.2.fill" size={32} color={colors.tint} />
-            <ThemedText type="subtitle" style={styles.statNumber}>{customers.length}</ThemedText>
-            <ThemedText style={styles.statLabel}>{t('dashboard.customers')}</ThemedText>
-          </ThemedView>
-
-          <ThemedView style={[styles.statCard, { borderColor: colors.icon + '40' }]}>
-            <IconSymbol name="ruler.fill" size={32} color={colors.tint} />
-            <ThemedText type="subtitle" style={styles.statNumber}>{measurements.length}</ThemedText>
-            <ThemedText style={styles.statLabel}>{t('dashboard.measurements')}</ThemedText>
-          </ThemedView>
-        </ThemedView>
-
-        <ThemedView style={styles.quickActions}>
-          <ThemedText type="subtitle" style={styles.sectionTitle}>Quick Actions</ThemedText>
-          <ThemedText style={styles.sectionDescription}>
-            Use the toolbar above to navigate to different sections of the application.
-          </ThemedText>
-        </ThemedView>
+        <BrandCredit variant="compact" />
       </ScrollView>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1 },
+  headerWrap: {
+    paddingTop: 56,
+    paddingBottom: Spacing.xxl,
+    paddingHorizontal: Spacing.xl,
+    borderBottomWidth: 1,
   },
-  header: {
-    padding: 20,
-    paddingTop: 60,
-    paddingBottom: 16,
-  },
+  header: { maxWidth: 840 },
   headerTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: Spacing.md,
   },
-  title: {
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    opacity: 0.7,
-  },
-  userName: {
-    fontWeight: '600',
-    fontSize: 16,
-  },
-  factoryName: {
-    fontSize: 14,
-    opacity: 0.6,
-    marginTop: 4,
+  title: { fontSize: 40, letterSpacing: -0.5 },
+  welcome: { fontSize: 26, marginBottom: Spacing.sm, lineHeight: 36 },
+  factoryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: 16,
-    gap: 24,
-  },
-  statsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCard: {
-    flex: 1,
-    minWidth: '45%',
-    padding: 16,
-    borderRadius: 12,
+    gap: Spacing.md,
+    marginTop: Spacing.sm,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.base,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    alignItems: 'center',
-    gap: 8,
+    alignSelf: 'flex-start',
   },
-  statNumber: {
-    fontSize: 28,
-  },
-  statLabel: {
-    fontSize: 14,
-    opacity: 0.7,
-  },
-  quickActions: {
-    gap: 8,
+  factoryName: { fontSize: 22, fontWeight: '600' },
+  scrollView: { flex: 1 },
+  scrollContent: {
+    padding: Spacing.xl,
+    paddingBottom: 48,
+    gap: Spacing.xl,
   },
   sectionTitle: {
-    marginBottom: 4,
+    fontSize: 20,
+    letterSpacing: 0.8,
+    marginBottom: Spacing.sm,
   },
-  sectionDescription: {
-    fontSize: 14,
-    opacity: 0.7,
-    lineHeight: 20,
+  actionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xl + 4,
+    justifyContent: 'center',
+  },
+  actionCard: {
+    flex: 1,
+    minWidth: CARD_MIN,
+    maxWidth: 340,
+    padding: Spacing.xxl + 8,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  actionIconWrap: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.lg,
+  },
+  actionLabel: {
+    fontSize: 26,
+    fontWeight: '700',
+    marginBottom: Spacing.xs,
+    textAlign: 'center',
+  },
+  actionCount: {
+    fontSize: 20,
+    opacity: 0.9,
+    marginBottom: Spacing.md,
+  },
+  actionChevron: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
-

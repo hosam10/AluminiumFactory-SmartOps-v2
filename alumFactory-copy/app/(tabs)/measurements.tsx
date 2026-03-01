@@ -1,3 +1,5 @@
+import { AdvancedWindowBuilder } from '@/components/advanced-window-builder';
+import { DEFAULT_WINDOW_TYPES } from '@/constants/window-types';
 import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -12,7 +14,7 @@ import {
   getProductTypeFromName
 } from '@/utils/measurement-calculations';
 import React, { useState } from 'react';
-import { Alert, FlatList, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { Alert, FlatList, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
 export default function MeasurementsScreen() {
   const colorScheme = useColorScheme();
@@ -24,7 +26,13 @@ export default function MeasurementsScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [customerPickerVisible, setCustomerPickerVisible] = useState(false);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [orderPickerVisible, setOrderPickerVisible] = useState(false);
+  const [advancedWindowModalVisible, setAdvancedWindowModalVisible] = useState(false);
+  const [advancedWindowType, setAdvancedWindowType] = useState<string | null>(null);
+
+  const hasProducts = (products?.length ?? 0) > 0;
+  const windowTypeList = hasProducts ? products!.map((p) => ({ name: p.productName, num: p.productNum })) : DEFAULT_WINDOW_TYPES.map((name) => ({ name, num: '' }));
 
   // Map calculation keys to predefined Hebrew labels
   const mapCalculationKeyToLabel = (key: string): string | null => {
@@ -413,20 +421,40 @@ export default function MeasurementsScreen() {
     <ThemedView style={styles.container}>
       <ThemedView style={styles.header}>
         <ThemedText type="title" style={styles.title}>Measurements</ThemedText>
-        <TouchableOpacity
-          style={[
-            styles.addButton, 
-            { 
-              backgroundColor: selectedOrderId ? colors.tint : '#ccc',
-              opacity: selectedOrderId ? 1 : 0.6,
-            }
-          ]}
-          onPress={openAddModal}
-          activeOpacity={0.8}
-        >
-          <IconSymbol name="plus" size={22} color="#fff" />
-          <ThemedText style={styles.addButtonText}>Add Measurement</ThemedText>
-        </TouchableOpacity>
+        <View style={styles.headerButtons}>
+          <TouchableOpacity
+            style={[
+              styles.addButtonSecondary,
+              {
+                borderColor: selectedOrderId ? colors.tint : colors.icon + '60',
+                backgroundColor: selectedOrderId ? colors.tint + '18' : colors.icon + '15',
+                opacity: selectedOrderId ? 1 : 0.6,
+              },
+            ]}
+            onPress={() => selectedOrderId && setAdvancedWindowModalVisible(true)}
+            activeOpacity={0.8}
+            disabled={!selectedOrderId}
+          >
+            <IconSymbol name="square.on.square" size={20} color={selectedOrderId ? colors.tint : colors.icon} />
+            <ThemedText style={[styles.addButtonTextSecondary, { color: selectedOrderId ? colors.tint : colors.icon }]}>
+              הוספת חלון מתקדמת
+            </ThemedText>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.addButton,
+              {
+                backgroundColor: selectedOrderId ? colors.tint : '#ccc',
+                opacity: selectedOrderId ? 1 : 0.6,
+              },
+            ]}
+            onPress={openAddModal}
+            activeOpacity={0.8}
+          >
+            <IconSymbol name="plus" size={22} color="#fff" />
+            <ThemedText style={styles.addButtonText}>Add Measurement</ThemedText>
+          </TouchableOpacity>
+        </View>
       </ThemedView>
 
       <DashboardToolbar />
@@ -785,26 +813,55 @@ export default function MeasurementsScreen() {
         visible={customerPickerVisible}
         animationType="fade"
         transparent={true}
-        onRequestClose={() => setCustomerPickerVisible(false)}
+        onRequestClose={() => { setCustomerPickerVisible(false); setCustomerSearchQuery(''); }}
       >
         <ThemedView style={styles.modalOverlay}>
           <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.pickerModalContent}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">Select Customer</ThemedText>
-              <TouchableOpacity onPress={() => setCustomerPickerVisible(false)}>
+              <TouchableOpacity onPress={() => { setCustomerPickerVisible(false); setCustomerSearchQuery(''); }}>
                 <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
               </TouchableOpacity>
             </ThemedView>
+            <ThemedView style={[styles.pickerSearchRow, { borderColor: colors.icon + '40', backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5' }]}>
+              <IconSymbol name="magnifyingglass" size={18} color={colors.icon} style={styles.pickerSearchIcon} />
+              <TextInput
+                style={[styles.pickerSearchInput, { color: colors.text }]}
+                placeholder="Search by name or phone..."
+                placeholderTextColor={colors.icon}
+                value={customerSearchQuery}
+                onChangeText={setCustomerSearchQuery}
+                autoCorrect={false}
+              />
+              {customerSearchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setCustomerSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <IconSymbol name="xmark.circle.fill" size={18} color={colors.icon} />
+                </TouchableOpacity>
+              )}
+            </ThemedView>
             {(() => {
               const availableCustomers = customers.filter(c => c.availability === 'Available');
+              const q = customerSearchQuery.trim().toLowerCase();
+              const filteredCustomers = q
+                ? availableCustomers.filter((c) =>
+                    c.name.toLowerCase().includes(q) ||
+                    (c.phone && c.phone.toLowerCase().includes(q)) ||
+                    (c.address && c.address.toLowerCase().includes(q))
+                  )
+                : availableCustomers;
               return availableCustomers.length === 0 ? (
                 <ThemedView style={styles.emptyPickerContainer}>
                   <ThemedText style={styles.emptyPickerText}>No available customers</ThemedText>
                   <ThemedText style={styles.emptyPickerSubtext}>Please add available customers first</ThemedText>
                 </ThemedView>
+              ) : filteredCustomers.length === 0 ? (
+                <ThemedView style={styles.emptyPickerContainer}>
+                  <ThemedText style={styles.emptyPickerText}>No matches</ThemedText>
+                  <ThemedText style={styles.emptyPickerSubtext}>Try a different search</ThemedText>
+                </ThemedView>
               ) : (
                 <FlatList
-                  data={availableCustomers}
+                  data={filteredCustomers}
                   keyExtractor={(item) => item.id}
                   renderItem={({ item }) => (
                     <TouchableOpacity
@@ -814,7 +871,7 @@ export default function MeasurementsScreen() {
                       ]}
                       onPress={() => {
                         setSelectedCustomerId(item.id);
-                        setSelectedOrderId(''); // Reset order selection when customer changes
+                        setSelectedOrderId('');
                         setCustomerPickerVisible(false);
                       }}
                     >
@@ -943,6 +1000,96 @@ export default function MeasurementsScreen() {
           </ThemedView>
         </ThemedView>
       </Modal>
+
+      {/* הוספת חלון מתקדמת */}
+      <Modal
+        visible={advancedWindowModalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setAdvancedWindowModalVisible(false)}
+      >
+        <ThemedView style={[styles.modalOverlay, styles.advancedWindowModalOverlay]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.advancedWindowModalContent, { direction: 'rtl' }]}>
+            <ThemedView style={[styles.modalHeader, styles.advancedWindowModalHeaderFixed, { paddingHorizontal: 20 }]}>
+              <ThemedText type="subtitle">הוספת חלון מתקדמת</ThemedText>
+              <TouchableOpacity onPress={() => setAdvancedWindowModalVisible(false)}>
+                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
+              </TouchableOpacity>
+            </ThemedView>
+            {/* 1. בחר מוצר (סוג חלון) – מציג את שמות המוצרים שיש לך */}
+            <ThemedView style={[styles.advancedWindowTypeSection, styles.advancedWindowTypeSectionFixed, { borderColor: colors.icon + '40' }]}>
+              <ThemedText type="subtitle" style={styles.advancedWindowTypeTitle}>
+                1. בחר מוצר (סוג חלון)
+              </ThemedText>
+              <ThemedText style={styles.advancedWindowTypeSubtitle}>
+                {hasProducts ? 'המוצרים שלך – בחר אחד:' : 'אין מוצרים במערכת. רשימת סוגים:'}
+              </ThemedText>
+              <View style={styles.advancedWindowTypeList}>
+                {windowTypeList.map((item) => {
+                  const { name, num } = item;
+                  const isSelected = advancedWindowType === name;
+                  return (
+                    <TouchableOpacity
+                      key={num ? `${num}-${name}` : name}
+                      onPress={() => setAdvancedWindowType(name)}
+                      style={[
+                        styles.advancedWindowTypeChip,
+                        {
+                          borderColor: isSelected ? colors.tint : colors.icon + '60',
+                          backgroundColor: isSelected ? colors.tint + '30' : colors.icon + '20',
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                    >
+                      {num ? (
+                        <View style={styles.advancedWindowTypeChipContent}>
+                          <ThemedText
+                            style={[
+                              styles.advancedWindowTypeChipText,
+                              isSelected && { color: colors.tint, fontWeight: '700' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {name}
+                          </ThemedText>
+                          <ThemedText
+                            style={[
+                              styles.advancedWindowTypeChipSubtext,
+                              isSelected && { color: colors.tint },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            #{num}
+                          </ThemedText>
+                        </View>
+                      ) : (
+                        <ThemedText
+                          style={[
+                            styles.advancedWindowTypeChipText,
+                            isSelected && { color: colors.tint, fontWeight: '700' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {name}
+                        </ThemedText>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ThemedView>
+            {/* גוף המודל גלילה – בחירת המוצר נשארת קבועה למעלה */}
+            <ScrollView
+              style={styles.advancedWindowModalBody}
+              contentContainerStyle={styles.advancedWindowModalBodyContent}
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+            >
+              <AdvancedWindowBuilder selectedWindowType={advancedWindowType ?? undefined} />
+            </ScrollView>
+          </ThemedView>
+        </ThemedView>
+      </Modal>
     </ThemedView>
   );
 }
@@ -974,6 +1121,25 @@ const styles = StyleSheet.create({
     fontSize: 32,
     fontWeight: '700',
     letterSpacing: -0.5,
+  },
+  headerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  addButtonSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 2,
+    gap: 6,
+  },
+  addButtonTextSecondary: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   addButton: {
     flexDirection: 'row',
@@ -1223,6 +1389,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  advancedWindowModalOverlay: {
+    justifyContent: 'flex-end',
+  },
   modalContent: {
     borderRadius: 20,
     padding: 20,
@@ -1246,6 +1415,84 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     padding: 20,
     maxHeight: '60%',
+  },
+  pickerSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  pickerSearchIcon: {
+    marginRight: 8,
+  },
+  pickerSearchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 4,
+  },
+  advancedWindowModalContent: {
+    flexDirection: 'column',
+    width: '100%',
+    height: '88%',
+    maxHeight: '90%',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 0,
+  },
+  advancedWindowModalHeaderFixed: {
+    flexShrink: 0,
+  },
+  advancedWindowTypeSection: {
+    borderBottomWidth: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    paddingBottom: 16,
+  },
+  advancedWindowTypeSectionFixed: {
+    flexShrink: 0,
+  },
+  advancedWindowTypeTitle: {
+    marginBottom: 6,
+    fontSize: 18,
+  },
+  advancedWindowTypeSubtitle: {
+    marginBottom: 10,
+    fontSize: 14,
+    opacity: 0.85,
+  },
+  advancedWindowTypeList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  advancedWindowTypeChip: {
+    borderWidth: 2,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  advancedWindowTypeChipText: {
+    fontSize: 15,
+  },
+  advancedWindowTypeChipContent: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  advancedWindowTypeChipSubtext: {
+    fontSize: 12,
+    opacity: 0.8,
+  },
+  advancedWindowModalBody: {
+    flex: 1,
+    minHeight: 280,
+  },
+  advancedWindowModalBodyContent: {
+    paddingBottom: 24,
   },
   modalHeader: {
     flexDirection: 'row',

@@ -1,53 +1,34 @@
 /**
- * Simple storage utility that works for both web and React Native
- * For production, you should use @react-native-async-storage/async-storage for React Native
- * and localStorage for web, or expo-secure-store for secure storage
+ * Storage utility: AsyncStorage on React Native/Expo (נשמר במכשיר), localStorage on web.
+ * ב-Expo Go בלי AsyncStorage הטוקן היה נשמר רק בזיכרון ונמחק – עכשיו נשמר.
  */
 
-// Simple in-memory storage for demo purposes
-// In production, replace with AsyncStorage or SecureStore
-let memoryStorage: { [key: string]: string } = {};
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
+// On web, AsyncStorage uses localStorage under the hood. On native, it persists to device.
 export const storage = {
   async getItem(key: string): Promise<string | null> {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        return window.localStorage.getItem(key);
-      }
-      // Fallback to memory storage for React Native
-      return memoryStorage[key] || null;
+      return await AsyncStorage.getItem(key);
     } catch (error) {
       console.error('Storage getItem error:', error);
-      return memoryStorage[key] || null;
+      return null;
     }
   },
 
   async setItem(key: string, value: string): Promise<void> {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(key, value);
-        return;
-      }
-      // Fallback to memory storage for React Native
-      memoryStorage[key] = value;
+      await AsyncStorage.setItem(key, value);
     } catch (error) {
       console.error('Storage setItem error:', error);
-      memoryStorage[key] = value;
     }
   },
 
   async removeItem(key: string): Promise<void> {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.removeItem(key);
-        return;
-      }
-      // Fallback to memory storage for React Native
-      delete memoryStorage[key];
+      await AsyncStorage.removeItem(key);
     } catch (error) {
       console.error('Storage removeItem error:', error);
-      delete memoryStorage[key];
     }
   },
 };
-

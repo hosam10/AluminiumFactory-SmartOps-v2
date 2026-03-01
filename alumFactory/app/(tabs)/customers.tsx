@@ -4,21 +4,23 @@ import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Colors } from '@/constants/theme';
 import { useData } from '@/contexts/data-context';
+import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import React, { useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, Platform, Share, Dimensions } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, Platform, Share, Dimensions, View } from 'react-native';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
 
 export default function CustomersScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const { t } = useLanguage();
   const { customers, addCustomer, updateCustomer, deleteCustomer, isLoading: dataLoading, refreshData } = useData();
   const [modalVisible, setModalVisible] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [availabilityPickerVisible, setAvailabilityPickerVisible] = useState(false);
+  const [availabilityOptionsExpanded, setAvailabilityOptionsExpanded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   // Filter customers based on search query
@@ -112,7 +114,7 @@ export default function CustomersScreen() {
 
   const closeModal = () => {
     setModalVisible(false);
-    setAvailabilityPickerVisible(false);
+    setAvailabilityOptionsExpanded(false);
     resetForm();
   };
 
@@ -168,13 +170,13 @@ export default function CustomersScreen() {
   return (
     <ThemedView style={styles.container}>
       <ThemedView style={styles.header}>
-        <ThemedText type="title" style={styles.title}>Customers</ThemedText>
+        <ThemedText type="title" style={styles.title}>{t('customers.title')}</ThemedText>
         <TouchableOpacity
           style={[styles.addButton, { backgroundColor: colors.tint }]}
           onPress={openAddModal}
         >
           <IconSymbol name="plus" size={24} color="#fff" />
-          <ThemedText style={styles.addButtonText}>Add Customer</ThemedText>
+          <ThemedText style={styles.addButtonText}>{t('customers.addCustomer')}</ThemedText>
         </TouchableOpacity>
       </ThemedView>
 
@@ -287,6 +289,7 @@ export default function CustomersScreen() {
         visible={modalVisible}
         animationType="slide"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={closeModal}
       >
         <ThemedView style={styles.modalOverlay}>
@@ -356,20 +359,44 @@ export default function CustomersScreen() {
                     borderColor: colors.icon,
                     backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
                   }]}
-                  onPress={() => setAvailabilityPickerVisible(true)}
+                  onPress={() => setAvailabilityOptionsExpanded((v) => !v)}
+                  activeOpacity={0.7}
                 >
                   <ThemedText style={[styles.pickerText, { color: formData.availability ? colors.text : colors.icon }]}>
                     {formData.availability || 'Select Availability'}
                   </ThemedText>
-                  <IconSymbol name="chevron.right" size={20} color={colors.icon} />
+                  <IconSymbol name={availabilityOptionsExpanded ? 'chevron.up' : 'chevron.down'} size={20} color={colors.icon} />
                 </TouchableOpacity>
+                {availabilityOptionsExpanded && (
+                  <View style={styles.availabilityInlineWrap}>
+                    {['Available', 'Disable'].map((option) => (
+                      <TouchableOpacity
+                        key={option}
+                        style={[
+                          styles.availabilityOption,
+                          formData.availability === option && { backgroundColor: colors.tint + '20' }
+                        ]}
+                        onPress={() => {
+                          setFormData((prev) => ({ ...prev, availability: option }));
+                          setAvailabilityOptionsExpanded(false);
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <ThemedText style={styles.availabilityOptionText}>{option}</ThemedText>
+                        {formData.availability === option && (
+                          <IconSymbol name="checkmark.circle.fill" size={20} color={colors.tint} />
+                        )}
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </ThemedView>
 
               <ThemedView style={styles.modalActions}>
                 <TouchableOpacity
                   style={[
                     styles.modalButton, 
-                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }
+                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }
                   ]}
                   onPress={closeModal}
                   disabled={isLoading}
@@ -387,45 +414,6 @@ export default function CustomersScreen() {
                 </TouchableOpacity>
               </ThemedView>
             </ThemedView>
-          </ThemedView>
-        </ThemedView>
-      </Modal>
-
-      {/* Availability Picker Modal */}
-      <Modal
-        visible={availabilityPickerVisible}
-        animationType="fade"
-        transparent={true}
-        onRequestClose={() => setAvailabilityPickerVisible(false)}
-      >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.pickerModalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">Select Availability</ThemedText>
-              <TouchableOpacity onPress={() => setAvailabilityPickerVisible(false)}>
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-            <ScrollView>
-              {['Available', 'Disable'].map((option) => (
-                <TouchableOpacity
-                  key={option}
-                  style={[
-                    styles.availabilityOption,
-                    formData.availability === option && { backgroundColor: colors.tint + '20' }
-                  ]}
-                  onPress={() => {
-                    setFormData({ ...formData, availability: option });
-                    setAvailabilityPickerVisible(false);
-                  }}
-                >
-                  <ThemedText style={styles.availabilityOptionText}>{option}</ThemedText>
-                  {formData.availability === option && (
-                    <IconSymbol name="checkmark.circle.fill" size={20} color={colors.tint} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
           </ThemedView>
         </ThemedView>
       </Modal>
@@ -661,6 +649,13 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -672,6 +667,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: isMobile ? '100%' : 520,
     maxHeight: '90%',
+    minHeight: isMobile ? 280 : 320,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -691,13 +687,13 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     paddingBottom: 16,
     borderBottomWidth: 1,
-    opacity: 0.1,
+    borderBottomColor: 'rgba(0, 0, 0, 0.1)',
   },
   form: {
-    gap: 20,
+    gap: 16,
   },
   inputGroup: {
-    gap: 10,
+    gap: 8,
   },
   inputLabel: {
     fontSize: 15,
@@ -759,6 +755,7 @@ const styles = StyleSheet.create({
     width: isMobile ? '100%' : '90%',
     maxWidth: isMobile ? '100%' : 400,
     maxHeight: '60%',
+    minHeight: isMobile ? 240 : 320,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -771,10 +768,26 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  pickerModalContentWrap: {
+    width: '100%',
+    maxWidth: 400,
+    paddingHorizontal: isMobile ? 16 : 24,
+    alignSelf: 'center',
+  },
+  availabilityPickerContent: {
+    minHeight: 220,
+    ...Platform.select({ android: { elevation: 16 } }),
+  },
+  availabilityOptionsWrap: {
+    paddingTop: 8,
+  },
+  availabilityInlineWrap: {
+    marginTop: 10,
+    gap: 8,
+  },
   availabilityOption: {
     padding: 16,
     borderRadius: 12,
-    marginBottom: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',

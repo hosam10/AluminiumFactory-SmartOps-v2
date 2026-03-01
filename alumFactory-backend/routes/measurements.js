@@ -8,19 +8,16 @@ const router = express.Router();
 // All routes require authentication
 router.use(protect);
 
-// Helper function to calculate measurement price
+// מחיר המוצר = מחיר למטר רבוע (₪/מ"ר). חישוב: מחיר × (רוחב×גובה במטר²). מידות במ"מ.
 const calculateMeasurementPrice = (productPrice, width, length) => {
   const price = parseFloat(productPrice);
   const w = parseFloat(width);
   const l = parseFloat(length);
-  
   if (isNaN(price) || isNaN(w) || isNaN(l) || price < 0 || w <= 0 || l <= 0) {
     return '0';
   }
-  
   const areaInSquareMeters = (w / 1000) * (l / 1000);
   const totalPrice = price * areaInSquareMeters;
-  
   return totalPrice.toFixed(2);
 };
 
@@ -52,12 +49,17 @@ router.get('/', async (req, res) => {
       productName: measurement.product_name || '',
       width: measurement.width.toString(),
       length: measurement.length.toString(),
+      fixedLength: measurement.fixed_length != null ? measurement.fixed_length.toString() : undefined,
       orderId: measurement.order_id.toString(),
       price: measurement.computed_value ? measurement.computed_value.toString() : '0',
       notes: measurement.notes || '',
       tarisHazaza: measurement.taris_hazaza || null,
       taris: measurement.taris || null,
       tarisType: measurement.taris_type || null,
+      glassType: measurement.glass_type || null,
+      ralColorCode: measurement.ral_color_code || null,
+      ralColorName: measurement.ral_color_name || null,
+      imageBase64: measurement.image_base64 || null,
       order: measurement.order_name ? {
         orderName: measurement.order_name,
         date: measurement.order_date,
@@ -107,12 +109,17 @@ router.get('/:id', async (req, res) => {
         productName: measurement.product_name || '',
         width: measurement.width.toString(),
         length: measurement.length.toString(),
+        fixedLength: measurement.fixed_length != null ? measurement.fixed_length.toString() : undefined,
         orderId: measurement.order_id.toString(),
         price: measurement.computed_value ? measurement.computed_value.toString() : '0',
         notes: measurement.notes || '',
         tarisHazaza: measurement.taris_hazaza || null,
         taris: measurement.taris || null,
         tarisType: measurement.taris_type || null,
+        glassType: measurement.glass_type || null,
+        ralColorCode: measurement.ral_color_code || null,
+        ralColorName: measurement.ral_color_name || null,
+        imageBase64: measurement.image_base64 || null,
       },
     });
   } catch (error) {
@@ -143,7 +150,7 @@ router.post('/', [
       });
     }
 
-    const { productName, width, length, orderId, typeId, notes, taris_hazaza, taris, taris_type } = req.body;
+    const { productName, width, length, fixedLength, orderId, typeId, notes, taris_hazaza, taris, taris_type, glassType, ralColorCode, ralColorName, imageBase64 } = req.body;
 
     console.log('POST /measurements - Request body:', {
       productName,
@@ -155,6 +162,11 @@ router.post('/', [
       taris_hazaza,
       taris,
       taris_type,
+      fixedLength,
+      glassType,
+      ralColorCode,
+      ralColorName,
+      imageBase64: imageBase64 ? `[base64 ${(imageBase64.length / 1024).toFixed(1)} KB]` : null,
     });
 
     // Verify order exists
@@ -196,37 +208,30 @@ router.post('/', [
       ));
     }
 
-    // Insert measurement
-    // Column order: order_id, product_id, type_id, width, length, computed_value, notes, taris_hazaza, taris_type, taris
+    // Insert measurement (fixed_length optional – for products with קבוע תחתון; glass/ral/image for הוספת חלון מתקדמת)
+    const fixedLengthNum = fixedLength !== undefined && fixedLength !== null && fixedLength !== '' ? parseFloat(fixedLength) : null;
     const insertValues = [
-      orderId, 
-      productId, 
-      typeId || null, 
-      parseFloat(width), 
-      parseFloat(length), 
-      computedValue, 
-      notes || null, 
-      taris_hazaza !== undefined && taris_hazaza !== null ? taris_hazaza : null, 
-      taris_type !== undefined && taris_type !== null ? taris_type : null,
-      taris !== undefined && taris !== null ? taris : null
-    ];
-    
-    console.log('INSERT values:', insertValues);
-    console.log('INSERT values mapping:', {
       orderId,
       productId,
-      typeId: typeId || null,
-      width: parseFloat(width),
-      length: parseFloat(length),
+      typeId || null,
+      parseFloat(width),
+      parseFloat(length),
       computedValue,
-      notes: notes || null,
-      taris_hazaza: taris_hazaza || null,
-      taris_type: taris_type || null,
-      taris: taris || null,
-    });
+      notes || null,
+      taris_hazaza !== undefined && taris_hazaza !== null ? taris_hazaza : null,
+      taris_type !== undefined && taris_type !== null ? taris_type : null,
+      taris !== undefined && taris !== null ? taris : null,
+      fixedLengthNum,
+      glassType || null,
+      ralColorCode || null,
+      ralColorName || null,
+      imageBase64 || null,
+    ];
+    
+    console.log('INSERT values (length):', insertValues.length);
     
     const [result] = await pool.query(
-      'INSERT INTO measurements (order_id, product_id, type_id, width, length, computed_value, notes, taris_hazaza, taris_type, taris) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO measurements (order_id, product_id, type_id, width, length, computed_value, notes, taris_hazaza, taris_type, taris, fixed_length, glass_type, ral_color_code, ral_color_name, image_base64) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       insertValues
     );
     
@@ -263,12 +268,17 @@ router.post('/', [
         productName: measurement.product_name || '',
         width: measurement.width.toString(),
         length: measurement.length.toString(),
+        fixedLength: measurement.fixed_length != null ? measurement.fixed_length.toString() : undefined,
         orderId: measurement.order_id.toString(),
         price: measurement.computed_value ? measurement.computed_value.toString() : '0',
         notes: measurement.notes || '',
         tarisHazaza: measurement.taris_hazaza || null,
         taris: measurement.taris || null,
         tarisType: measurement.taris_type || null,
+        glassType: measurement.glass_type || null,
+        ralColorCode: measurement.ral_color_code || null,
+        ralColorName: measurement.ral_color_name || null,
+        imageBase64: measurement.image_base64 || null,
       },
     });
   } catch (error) {
@@ -285,7 +295,7 @@ router.post('/', [
 // @access  Private
 router.put('/:id', async (req, res) => {
   try {
-    const { productName, width, length, orderId, typeId, notes, taris_hazaza, taris, taris_type } = req.body;
+    const { productName, width, length, fixedLength, orderId, typeId, notes, taris_hazaza, taris, taris_type, glassType, ralColorCode, ralColorName, imageBase64 } = req.body;
     
     console.log(`PUT /measurements/${req.params.id} - Request body:`, {
       productName,
@@ -397,6 +407,27 @@ router.put('/:id', async (req, res) => {
       values.push(tarisTypeValue);
       console.log('Adding taris_type to update:', tarisTypeValue);
     }
+    if (fixedLength !== undefined) {
+      updates.push('fixed_length = ?');
+      const fixedLengthValue = (fixedLength !== null && fixedLength !== '') ? parseFloat(fixedLength) : null;
+      values.push(fixedLengthValue);
+    }
+    if (glassType !== undefined) {
+      updates.push('glass_type = ?');
+      values.push(glassType !== null && glassType !== '' ? glassType : null);
+    }
+    if (ralColorCode !== undefined) {
+      updates.push('ral_color_code = ?');
+      values.push(ralColorCode !== null && ralColorCode !== '' ? ralColorCode : null);
+    }
+    if (ralColorName !== undefined) {
+      updates.push('ral_color_name = ?');
+      values.push(ralColorName !== null && ralColorName !== '' ? ralColorName : null);
+    }
+    if (imageBase64 !== undefined) {
+      updates.push('image_base64 = ?');
+      values.push(imageBase64 !== null && imageBase64 !== '' ? imageBase64 : null);
+    }
     updates.push('computed_value = ?');
     values.push(computedValue);
 
@@ -451,12 +482,17 @@ router.put('/:id', async (req, res) => {
         productName: measurement.product_name || '',
         width: measurement.width.toString(),
         length: measurement.length.toString(),
+        fixedLength: measurement.fixed_length != null ? measurement.fixed_length.toString() : undefined,
         orderId: measurement.order_id.toString(),
         price: measurement.computed_value ? measurement.computed_value.toString() : '0',
         notes: measurement.notes || '',
         tarisHazaza: measurement.taris_hazaza || null,
         taris: measurement.taris || null,
         tarisType: measurement.taris_type || null,
+        glassType: measurement.glass_type || null,
+        ralColorCode: measurement.ral_color_code || null,
+        ralColorName: measurement.ral_color_name || null,
+        imageBase64: measurement.image_base64 || null,
       },
     });
   } catch (error) {

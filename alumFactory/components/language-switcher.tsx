@@ -10,7 +10,7 @@ import { Modal, Platform, StyleSheet, TouchableOpacity } from 'react-native';
 export function LanguageSwitcher() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const { language, setLanguage } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
   const [modalVisible, setModalVisible] = useState(false);
 
   const languages: { code: Language; name: string; flag: string }[] = [
@@ -54,7 +54,7 @@ export function LanguageSwitcher() {
             onStartShouldSetResponder={() => true}
           >
             <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">Select Language / בחר שפה</ThemedText>
+              <ThemedText type="subtitle">{t('lang.selectLanguage')}</ThemedText>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
                 <IconSymbol name="xmark.circle.fill" size={24} color={colors.icon} />
               </TouchableOpacity>

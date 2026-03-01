@@ -1,11 +1,12 @@
 import { StyleSheet, Text, type TextProps } from 'react-native';
 
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { Typography } from '@/constants/theme';
 
 export type ThemedTextProps = TextProps & {
   lightColor?: string;
   darkColor?: string;
-  type?: 'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link';
+  type?: 'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link' | 'display' | 'body' | 'bodyStrong' | 'caption' | 'captionStrong' | 'overline';
 };
 
 export function ThemedText({
@@ -16,16 +17,23 @@ export function ThemedText({
   ...rest
 }: ThemedTextProps) {
   const color = useThemeColor({ light: lightColor, dark: darkColor }, 'text');
+  const tint = useThemeColor({}, 'tint');
 
   return (
     <Text
       style={[
-        { color },
+        { color: type === 'link' ? tint : color },
         type === 'default' ? styles.default : undefined,
         type === 'title' ? styles.title : undefined,
         type === 'defaultSemiBold' ? styles.defaultSemiBold : undefined,
         type === 'subtitle' ? styles.subtitle : undefined,
         type === 'link' ? styles.link : undefined,
+        type === 'display' ? styles.display : undefined,
+        type === 'body' ? styles.body : undefined,
+        type === 'bodyStrong' ? styles.bodyStrong : undefined,
+        type === 'caption' ? styles.caption : undefined,
+        type === 'captionStrong' ? styles.captionStrong : undefined,
+        type === 'overline' ? styles.overline : undefined,
         style,
       ]}
       {...rest}
@@ -35,26 +43,51 @@ export function ThemedText({
 
 const styles = StyleSheet.create({
   default: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontFamily: Typography.fontFamily,
+    fontSize: Typography.body.fontSize,
+    lineHeight: Typography.body.lineHeight,
+    fontWeight: Typography.body.fontWeight,
   },
   defaultSemiBold: {
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: '600',
+    fontFamily: Typography.fontFamily,
+    ...Typography.bodyStrong,
   },
   title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    lineHeight: 32,
+    fontFamily: Typography.fontFamily,
+    ...Typography.title,
   },
   subtitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
+    fontFamily: Typography.fontFamily,
+    ...Typography.subtitle,
   },
   link: {
+    fontFamily: Typography.fontFamily,
+    fontSize: Typography.body.fontSize,
     lineHeight: 30,
-    fontSize: 16,
-    color: '#0a7ea4',
+    fontWeight: '600',
+  },
+  display: {
+    fontFamily: Typography.fontFamily,
+    ...Typography.display,
+  },
+  body: {
+    fontFamily: Typography.fontFamily,
+    ...Typography.body,
+  },
+  bodyStrong: {
+    fontFamily: Typography.fontFamily,
+    ...Typography.bodyStrong,
+  },
+  caption: {
+    fontFamily: Typography.fontFamily,
+    ...Typography.caption,
+  },
+  captionStrong: {
+    fontFamily: Typography.fontFamily,
+    ...Typography.captionStrong,
+  },
+  overline: {
+    fontFamily: Typography.fontFamily,
+    ...Typography.overline,
   },
 });

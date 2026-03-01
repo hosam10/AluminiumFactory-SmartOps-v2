@@ -7,13 +7,15 @@ const pool = require('./config/database');
 
 const app = express();
 
-// Middleware
+// Middleware – allow Expo Go / mobile (no Origin or exp://) in development
+const corsOrigins = process.env.CORS_ORIGINS?.split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({
-  origin: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:8081', 'http://localhost:19006'],
+  origin: corsOrigins.length ? corsOrigins : (process.env.NODE_ENV === 'production' ? ['http://localhost:8081', 'http://localhost:19006'] : true),
   credentials: true
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// גודל body מוגדל כדי לאפשר שליחת תמונת חלון base64 (הוספת חלון מתקדמת)
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Routes
 app.use('/api/auth', require('./routes/auth'));

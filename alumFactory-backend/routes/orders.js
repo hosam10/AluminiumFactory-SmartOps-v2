@@ -133,7 +133,7 @@ router.post('/', [
     // Insert order
     const [result] = await pool.query(
       'INSERT INTO orders (customer_id, order_name, order_date, status, total_price, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-      [customerId, orderName, date, status || 'Pending', 0, userId]
+      [customerId, orderName, date, status || 'PENDING', 0, userId]
     );
 
     // Get created order with customer info
@@ -172,7 +172,8 @@ router.post('/', [
 // @access  Private
 router.put('/:id', async (req, res) => {
   try {
-    const { orderName, date, customerId, status, price } = req.body;
+    const { orderName, date, customerId, price } = req.body;
+    const statusFromBody = req.body.status !== undefined && req.body.status !== null ? String(req.body.status).trim() : null;
 
     // Check if order exists
     const [checkRows] = await pool.query(
@@ -186,6 +187,8 @@ router.put('/:id', async (req, res) => {
         message: 'Order not found',
       });
     }
+
+    const existingOrder = checkRows[0];
 
     // If customerId is being updated, verify it exists
     if (customerId) {
@@ -202,7 +205,7 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    // Update order
+    // Update order – תמיד מעדכנים status (מהבקשה או הקיים)
     const updates = [];
     const values = [];
 
@@ -218,10 +221,12 @@ router.put('/:id', async (req, res) => {
       updates.push('customer_id = ?');
       values.push(customerId);
     }
-    if (status !== undefined) {
-      updates.push('status = ?');
-      values.push(status);
-    }
+    // status – תמיד לכלול בעדכון כדי ש־COMPLETED יישמר
+    const newStatus = (statusFromBody && statusFromBody !== '') ? statusFromBody : (existingOrder.status || 'PENDING');
+    updates.push('status = ?');
+    values.push(newStatus);
+    console.log('PUT order status:', req.params.id, '->', newStatus);
+
     if (price !== undefined) {
       updates.push('total_price = ?');
       values.push(parseFloat(price));

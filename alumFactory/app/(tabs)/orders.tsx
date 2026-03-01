@@ -2,24 +2,29 @@ import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
+import { Colors, Typography } from '@/constants/theme';
 import { useData } from '@/contexts/data-context';
+import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import React, { useState } from 'react';
-import { Alert, Dimensions, FlatList, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { Alert, Dimensions, FlatList, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
 
 export default function OrdersScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const { t, language } = useLanguage();
   const { customers, orders, measurements, addOrder, updateOrder, deleteOrder, getCustomerById, isLoading: dataLoading, refreshData } = useData();
   const [isLoading, setIsLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
-  const [customerPickerVisible, setCustomerPickerVisible] = useState(false);
+  const [customerListExpanded, setCustomerListExpanded] = useState(false);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [editingOrder, setEditingOrder] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   // Filter orders based on search query
   const filteredOrders = orders.filter((order) => {
@@ -50,7 +55,7 @@ export default function OrdersScreen() {
         content += `   Customer: ${customer ? customer.name : 'N/A'}\n`;
         content += `   Date: ${order.date}\n`;
         content += `   Price: ₪${parseFloat(order.price).toFixed(2)}\n`;
-        content += `   Status: ${order.status}\n`;
+        content += `   Status: ${getStatusLabel(order.status)}\n`;
         content += '\n';
       });
 
@@ -78,11 +83,28 @@ export default function OrdersScreen() {
       Alert.alert('Error', 'Failed to generate report');
     }
   };
+  const ORDER_STATUSES = [
+    { value: 'PENDING', label: 'Pending' },
+    { value: 'COMPLETED', label: 'Completed' },
+  ] as const;
+
+  const getStatusLabel = (status: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'COMPLETED') return 'Completed';
+    return 'Pending';
+  };
+
+  const getStatusColors = (status: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'COMPLETED') return { bg: '#dcfce7', text: '#166534' }; // ירוק
+    return { bg: '#fef9c3', text: '#a16207' }; // צהוב
+  };
+
   const [formData, setFormData] = useState({
     orderName: '',
     date: '',
     price: '',
-    status: 'Pending',
+    status: 'PENDING' as string,
     customerId: '',
   });
 
@@ -91,7 +113,7 @@ export default function OrdersScreen() {
       orderName: '',
       date: '',
       price: '',
-      status: 'Pending',
+      status: 'PENDING',
       customerId: '',
     });
     setEditingOrder(null);
@@ -102,7 +124,8 @@ export default function OrdersScreen() {
     setFormData(prev => ({ 
       ...prev, 
       date: new Date().toISOString().split('T')[0],
-      price: '0.00' // Auto-calculated from measurements
+      price: '0.00',
+      status: 'PENDING' // הזמנה חדשה תמיד בתהליך
     }));
     setModalVisible(true);
   };
@@ -117,11 +140,12 @@ export default function OrdersScreen() {
         return sum + (isNaN(price) ? 0 : price);
       }, 0);
       
+      const normalizedStatus = order.status && (order.status.toUpperCase() === 'COMPLETED' || order.status.toLowerCase() === 'completed') ? 'COMPLETED' : 'PENDING';
       setFormData({
         orderName: order.orderName,
         date: order.date,
         price: calculatedPrice.toFixed(2),
-        status: order.status,
+        status: normalizedStatus,
         customerId: order.customerId,
       });
       setEditingOrder(orderId);
@@ -131,8 +155,9 @@ export default function OrdersScreen() {
 
   const closeModal = () => {
     setModalVisible(false);
+    setCustomerListExpanded(false);
+    setCustomerSearchQuery('');
     resetForm();
-    setCustomerPickerVisible(false);
   };
 
   const handleSave = async () => {
@@ -155,7 +180,13 @@ export default function OrdersScreen() {
     setIsLoading(true);
     try {
       if (editingOrder) {
-        await updateOrder(editingOrder, { ...formData, price: orderPrice });
+        await updateOrder(editingOrder, {
+          orderName: formData.orderName,
+          date: formData.date,
+          customerId: formData.customerId,
+          status: formData.status,
+          price: orderPrice,
+        });
         Alert.alert('Success', 'Order updated successfully');
       } else {
         const newOrder = {
@@ -208,7 +239,7 @@ export default function OrdersScreen() {
           activeOpacity={0.8}
         >
           <IconSymbol name="plus" size={22} color="#fff" />
-          <ThemedText style={styles.addButtonText}>Add Order</ThemedText>
+          <ThemedText style={styles.addButtonText}>{t('orders.addOrder')}</ThemedText>
         </TouchableOpacity>
       </ThemedView>
 
@@ -295,10 +326,10 @@ export default function OrdersScreen() {
                     </ThemedText>
                   </ThemedView>
                   <ThemedView style={styles.orderRow}>
-                    <ThemedText style={styles.label}>Status:</ThemedText>
-                    <ThemedView style={[styles.statusBadge, { backgroundColor: colors.tint + '20' }]}>
-                      <ThemedText style={[styles.statusText, { color: colors.tint }]}>
-                        {order.status}
+                    <ThemedText style={styles.label}>{language === 'he' ? 'סטטוס:' : 'Status:'}</ThemedText>
+                    <ThemedView style={[styles.statusBadge, { backgroundColor: getStatusColors(order.status).bg }]}>
+                      <ThemedText style={[styles.statusText, { color: getStatusColors(order.status).text }]}>
+                        {getStatusLabel(order.status)}
                       </ThemedText>
                     </ThemedView>
                   </ThemedView>
@@ -327,8 +358,9 @@ export default function OrdersScreen() {
 
       <Modal
         visible={modalVisible}
-        animationType="fade"
+        animationType="slide"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={closeModal}
       >
         <ThemedView style={styles.modalOverlay}>
@@ -342,13 +374,7 @@ export default function OrdersScreen() {
               </TouchableOpacity>
             </ThemedView>
 
-            <ScrollView 
-              style={styles.modalScrollView}
-              contentContainerStyle={styles.modalScrollContent}
-              showsVerticalScrollIndicator={true}
-              nestedScrollEnabled={true}
-            >
-              <ThemedView style={styles.form}>
+            <ThemedView style={styles.form}>
               <ThemedView style={styles.inputGroup}>
                 <ThemedText style={styles.inputLabel}>Order Name *</ThemedText>
                 <TextInput
@@ -371,28 +397,139 @@ export default function OrdersScreen() {
                     borderColor: colors.icon,
                     backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
                   }]}
-                  onPress={() => setCustomerPickerVisible(true)}
+                  onPress={() => setCustomerListExpanded((v) => !v)}
+                  activeOpacity={0.7}
                 >
                   <ThemedText style={[styles.pickerText, { color: formData.customerId ? colors.text : colors.icon }]}>
                     {selectedCustomer ? selectedCustomer.name : 'Select Customer'}
                   </ThemedText>
-                  <IconSymbol name="chevron.right" size={20} color={colors.icon} />
+                  <IconSymbol name={customerListExpanded ? 'chevron.up' : 'chevron.down'} size={20} color={colors.icon} />
                 </TouchableOpacity>
+                {customerListExpanded && (
+                  <View style={styles.customerInlineWrap}>
+                    <View style={[styles.customerSearchRow, { borderColor: colors.icon + '40', backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5' }]}>
+                      <IconSymbol name="magnifyingglass" size={18} color={colors.icon} style={styles.customerSearchIcon} />
+                      <TextInput
+                        style={[styles.customerSearchInput, { color: colors.text }]}
+                        placeholder="Search by name or phone..."
+                        placeholderTextColor={colors.icon}
+                        value={customerSearchQuery}
+                        onChangeText={setCustomerSearchQuery}
+                        autoCorrect={false}
+                      />
+                      {customerSearchQuery.length > 0 && (
+                        <TouchableOpacity onPress={() => setCustomerSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                          <IconSymbol name="xmark.circle.fill" size={18} color={colors.icon} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    {customers.length === 0 ? (
+                      <ThemedView style={styles.emptyPickerContainer}>
+                        <ThemedText style={styles.emptyPickerText}>No customers yet</ThemedText>
+                        <ThemedText style={styles.emptyPickerSubtext}>Add customers first</ThemedText>
+                      </ThemedView>
+                    ) : (() => {
+                      const q = customerSearchQuery.trim().toLowerCase();
+                      const filtered = q
+                        ? customers.filter((c) =>
+                            c.name.toLowerCase().includes(q) ||
+                            (c.phone && c.phone.toLowerCase().includes(q)) ||
+                            (c.address && c.address.toLowerCase().includes(q))
+                          )
+                        : customers;
+                      return filtered.length === 0 ? (
+                        <ThemedView style={styles.emptyPickerContainer}>
+                          <ThemedText style={styles.emptyPickerText}>No matches</ThemedText>
+                          <ThemedText style={styles.emptyPickerSubtext}>Try a different search</ThemedText>
+                        </ThemedView>
+                      ) : (
+                        <ScrollView style={styles.customerInlineScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                          {filtered.map((item) => (
+                            <TouchableOpacity
+                              key={item.id}
+                              style={[
+                                styles.customerOption,
+                                formData.customerId === item.id && { backgroundColor: colors.tint + '20' }
+                              ]}
+                              onPress={() => {
+                                setFormData((prev) => ({ ...prev, customerId: item.id }));
+                                setCustomerListExpanded(false);
+                                setCustomerSearchQuery('');
+                              }}
+                              activeOpacity={0.7}
+                            >
+                              <View style={{ flex: 1 }}>
+                                <ThemedText style={styles.customerOptionText}>{item.name}</ThemedText>
+                                {item.phone ? (
+                                  <ThemedText style={[styles.customerOptionSubtext, { color: colors.icon }]} numberOfLines={1}>{item.phone}</ThemedText>
+                                ) : null}
+                              </View>
+                              {formData.customerId === item.id && (
+                                <IconSymbol name="chevron.right" size={20} color={colors.tint} />
+                              )}
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      );
+                    })()}
+                  </View>
+                )}
               </ThemedView>
 
               <ThemedView style={styles.inputGroup}>
-                <ThemedText style={styles.inputLabel}>Date *</ThemedText>
-                <TextInput
-                  style={[styles.input, { 
-                    color: colors.text, 
-                    borderColor: colors.icon,
-                    backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
-                  }]}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={colors.icon}
-                  value={formData.date}
-                  onChangeText={(text) => setFormData({ ...formData, date: text })}
-                />
+                <ThemedText style={styles.inputLabel}>{language === 'he' ? 'תאריך' : 'Date'} *</ThemedText>
+                {Platform.OS === 'web' ? (
+                  <input
+                    type="date"
+                    value={formData.date}
+                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: 12,
+                      borderWidth: 1,
+                      borderStyle: 'solid',
+                      borderColor: colors.icon,
+                      borderRadius: 8,
+                      color: colors.text,
+                      backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5',
+                      fontSize: 16,
+                    }}
+                  />
+                ) : (
+                  <>
+                    <TouchableOpacity
+                      style={[styles.input, {
+                        color: colors.text,
+                        borderColor: colors.icon,
+                        backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5',
+                        paddingVertical: 12,
+                        paddingHorizontal: 12,
+                        justifyContent: 'center',
+                      }]}
+                      onPress={() => setShowDatePicker(true)}
+                    >
+                      <ThemedText style={{ color: formData.date ? colors.text : colors.icon, fontSize: 16 }}>
+                        {formData.date || (language === 'he' ? 'לחץ לבחירת תאריך' : 'Tap to choose date')}
+                      </ThemedText>
+                    </TouchableOpacity>
+                    {showDatePicker && (
+                      <DateTimePicker
+                        value={formData.date ? new Date(formData.date + 'T12:00:00') : new Date()}
+                        mode="date"
+                        display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                        onChange={(_, selectedDate) => {
+                          setShowDatePicker(Platform.OS === 'ios');
+                          if (selectedDate) {
+                            const y = selectedDate.getFullYear();
+                            const m = String(selectedDate.getMonth() + 1).padStart(2, '0');
+                            const d = String(selectedDate.getDate()).padStart(2, '0');
+                            setFormData({ ...formData, date: `${y}-${m}-${d}` });
+                          }
+                        }}
+                      />
+                    )}
+                  </>
+                )}
               </ThemedView>
 
               <ThemedView style={styles.inputGroup}>
@@ -414,25 +551,40 @@ export default function OrdersScreen() {
               </ThemedView>
 
               <ThemedView style={styles.inputGroup}>
-                <ThemedText style={styles.inputLabel}>Status</ThemedText>
-                <TextInput
-                  style={[styles.input, { 
-                    color: colors.text, 
-                    borderColor: colors.icon,
-                    backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
-                  }]}
-                  placeholder="Pending, Completed, Cancelled"
-                  placeholderTextColor={colors.icon}
-                  value={formData.status}
-                  onChangeText={(text) => setFormData({ ...formData, status: text })}
-                />
+                <ThemedText style={styles.inputLabel}>{language === 'he' ? 'סטטוס' : 'Status'}</ThemedText>
+                {editingOrder ? (
+                  <View style={styles.statusRow}>
+                    {ORDER_STATUSES.map((opt) => {
+                      const isSelected = formData.status === opt.value;
+                      const isPending = opt.value === 'PENDING';
+                      const bgColor = isSelected ? (isPending ? '#fef9c3' : '#dcfce7') : 'transparent';
+                      const borderColor = isSelected ? (isPending ? '#a16207' : '#166534') : colors.icon + '60';
+                      const textColor = isSelected ? (isPending ? '#a16207' : '#166534') : colors.text;
+                      return (
+                        <TouchableOpacity
+                          key={opt.value}
+                          style={[styles.statusOption, { borderColor, backgroundColor: bgColor }]}
+                          onPress={() => setFormData({ ...formData, status: opt.value })}
+                        >
+                          <ThemedText style={[styles.statusOptionText, { color: textColor }]}>
+                            {opt.label}
+                          </ThemedText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <ThemedText style={[styles.input, styles.statusReadOnly, { color: colors.icon, borderColor: colors.icon, backgroundColor: colorScheme === 'dark' ? '#1a1a1a' : '#f0f0f0' }]}>
+                    Pending
+                  </ThemedText>
+                )}
               </ThemedView>
 
               <ThemedView style={styles.modalActions}>
                 <TouchableOpacity
                   style={[
                     styles.modalButton, 
-                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }
+                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }
                   ]}
                   onPress={closeModal}
                 >
@@ -448,57 +600,6 @@ export default function OrdersScreen() {
                 </TouchableOpacity>
               </ThemedView>
             </ThemedView>
-            </ScrollView>
-          </ThemedView>
-        </ThemedView>
-      </Modal>
-
-      {/* Customer Picker Modal */}
-      <Modal
-        visible={customerPickerVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setCustomerPickerVisible(false)}
-      >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.pickerModalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">Select Customer</ThemedText>
-              <TouchableOpacity onPress={() => setCustomerPickerVisible(false)}>
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-            {(() => {
-              const availableCustomers = customers.filter(c => c.availability === 'Available');
-              return availableCustomers.length === 0 ? (
-                <ThemedView style={styles.emptyPickerContainer}>
-                  <ThemedText style={styles.emptyPickerText}>No available customers</ThemedText>
-                  <ThemedText style={styles.emptyPickerSubtext}>Please add available customers first</ThemedText>
-                </ThemedView>
-              ) : (
-                <FlatList
-                  data={availableCustomers}
-                  keyExtractor={(item) => item.id}
-                  renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={[
-                      styles.customerOption,
-                      formData.customerId === item.id && { backgroundColor: colors.tint + '20' }
-                    ]}
-                    onPress={() => {
-                      setFormData({ ...formData, customerId: item.id });
-                      setCustomerPickerVisible(false);
-                    }}
-                  >
-                    <ThemedText style={styles.customerOptionText}>{item.name}</ThemedText>
-                    {formData.customerId === item.id && (
-                      <IconSymbol name="chevron.right" size={20} color={colors.tint} />
-                    )}
-                  </TouchableOpacity>
-                )}
-              />
-              );
-            })()}
           </ThemedView>
         </ThemedView>
       </Modal>
@@ -556,7 +657,7 @@ const styles = StyleSheet.create({
   },
   addButtonText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '600',
     letterSpacing: 0.3,
   },
@@ -594,7 +695,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loadingText: {
-    fontSize: 16,
+    fontSize: 18,
     opacity: 0.7,
   },
   printButton: {
@@ -702,14 +803,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  modalScrollView: {
-    flex: 1,
-  },
-  modalScrollContent: {
-    flexGrow: 1,
-  },
   modalOverlay: {
     flex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -721,6 +823,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: isMobile ? '100%' : 520,
     maxHeight: '90%',
+    minHeight: isMobile ? 280 : 320,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -738,6 +841,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     padding: 20,
     maxHeight: '60%',
+    minHeight: isMobile ? 240 : 320,
+    width: '100%',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -769,6 +874,24 @@ const styles = StyleSheet.create({
     padding: 12,
     fontSize: 16,
   },
+  statusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  statusOption: {
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    borderWidth: 1.5,
+  },
+  statusOptionText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  statusReadOnly: {
+    paddingVertical: 12,
+  },
   pickerButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -776,6 +899,32 @@ const styles = StyleSheet.create({
   },
   pickerText: {
     fontSize: 16,
+  },
+  customerInlineWrap: {
+    marginTop: 10,
+    maxHeight: 280,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  customerSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  customerSearchIcon: {
+    marginRight: 8,
+  },
+  customerSearchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 4,
+  },
+  customerInlineScroll: {
+    maxHeight: 220,
   },
   customerOption: {
     padding: 16,
@@ -788,6 +937,11 @@ const styles = StyleSheet.create({
   customerOptionText: {
     fontSize: 16,
     fontWeight: '500',
+  },
+  customerOptionSubtext: {
+    fontSize: 12,
+    marginTop: 2,
+    opacity: 0.8,
   },
   emptyPickerContainer: {
     padding: 40,

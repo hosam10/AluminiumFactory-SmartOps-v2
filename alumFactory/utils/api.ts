@@ -1,8 +1,18 @@
 /**
  * API service for connecting to the backend
+ * דפדפן (localhost) → תמיד localhost:3000. Expo Go (טלפון) → EXPO_PUBLIC_API_URL (IP של המחשב)
  */
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000/api';
+import { Platform } from 'react-native';
+
+const API_BASE_URL =
+  Platform.OS === 'web'
+    ? 'http://localhost:3000/api'
+    : (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000/api');
+
+if (__DEV__) {
+  console.log('API_BASE_URL:', API_BASE_URL, Platform.OS === 'web' ? '(דפדפן)' : '(Expo Go)');
+}
 
 // Get token from storage
 const getToken = async (): Promise<string | null> => {
@@ -35,6 +45,9 @@ const removeToken = async (): Promise<void> => {
   }
 };
 
+// Timeout for API requests (Expo Go on WiFi can be slow) – 25 seconds
+const REQUEST_TIMEOUT_MS = 25000;
+
 // API request helper
 const apiRequest = async (
   endpoint: string,
@@ -42,24 +55,33 @@ const apiRequest = async (
 ): Promise<any> => {
   const token = await getToken();
   
-  const headers: HeadersInit = {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...options.headers,
+    ...(typeof options.headers === 'object' && options.headers !== null && !(options.headers instanceof Headers)
+      ? (options.headers as Record<string, string>)
+      : {}),
   };
 
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  const url = `${API_BASE_URL}${endpoint}`;
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | null = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
   try {
-    const url = `${API_BASE_URL}${endpoint}`;
     console.log('API Request:', url, options.method || 'GET');
-    console.log('Request headers:', headers);
     
     const response = await fetch(url, {
       ...options,
       headers,
+      signal: controller.signal,
     });
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
 
     console.log('Response status:', response.status, response.statusText);
 
@@ -82,6 +104,10 @@ const apiRequest = async (
     }
 
     if (!response.ok) {
+      if (response.status === 401) {
+        await removeToken();
+        throw new Error('ההתחברות פגה. יש להתחבר מחדש.');
+      }
       console.error('API Error Response:', data);
       console.error('Status:', response.status);
       throw new Error(data.message || `Request failed with status ${response.status}`);
@@ -90,17 +116,26 @@ const apiRequest = async (
     console.log('API Response data:', JSON.stringify(data, null, 2));
     return data;
   } catch (error: any) {
+    if (timeoutId) clearTimeout(timeoutId);
     console.error('API request error:', error);
     console.error('API URL:', `${API_BASE_URL}${endpoint}`);
-    console.error('Error type:', error.name);
-    console.error('Error message:', error.message);
-    
-    // Re-throw with more context
-    if (error.message) {
-    throw error;
-    } else {
-      throw new Error(`Network error: ${error.message || 'Unknown error'}`);
+    const msg = error?.message || '';
+    const isTimeout =
+      error?.name === 'AbortError' ||
+      msg.includes('Network request timed out') ||
+      msg.includes('timed out');
+    const isNetwork =
+      msg === 'Failed to fetch' || msg.includes('Network request failed') || msg.includes('Load failed');
+    if (isTimeout || isNetwork) {
+      const hint = !API_BASE_URL.includes('localhost')
+        ? ' וודא: 1) הבקאנד רץ (npm start ב-alumFactory-backend). 2) הטלפון והמחשב באותו Wi‑Fi. 3) ב-.env EXPO_PUBLIC_API_URL עם אותו IP שמופיע ב-Metro (exp://...). 4) חומת אש לא חוסמת פורט 3000.'
+        : ' וודא שהבקאנד רץ (פורט 3000).';
+      throw new Error(`לא ניתן להתחבר לשרת (${isTimeout ? 'timeout' : 'רשת'}). ${API_BASE_URL}.${hint}`);
     }
+    if (error.message) {
+      throw error;
+    }
+    throw new Error(`שגיאת רשת: ${msg || 'לא ידוע'}`);
   }
 };
 

@@ -6,6 +6,9 @@ export type ProductCategory = 'חלון' | 'קייפ' | 'דלת' | 'קבוע';
 
 export const PRODUCT_CATEGORIES: ProductCategory[] = ['חלון', 'קייפ', 'דלת', 'קבוע'];
 
+// Window series for product picker (חלון) - "שם החלון": 1700 ו-7600 ראשונים, שאר הסדרות אחריהן
+export const WINDOW_SERIES = ['1700', '7600', '7000', '7300', '7500', '2200', '2600', '9000', '9200', '9400'];
+
 // Window types (חלון types) - each type has normal and "בלי ארגז" (without box) option
 export const WINDOW_TYPES = [
   { value: '1700', label: '1700' },

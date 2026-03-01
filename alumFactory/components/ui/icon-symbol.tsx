@@ -32,6 +32,7 @@ const MAPPING = {
   'trash': 'delete',
   'xmark.circle.fill': 'cancel',
   'chevron.down': 'keyboard-arrow-down',
+  'chevron.up': 'keyboard-arrow-up',
   'envelope': 'email',
   'lock': 'lock-outline',
   'lock.fill': 'lock',

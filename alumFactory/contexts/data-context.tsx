@@ -1,4 +1,5 @@
 import { customersAPI, measurementsAPI, ordersAPI, productsAPI } from '@/utils/api';
+import { useAuth } from '@/contexts/auth-context';
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 
 export interface Customer {
@@ -24,11 +25,17 @@ export interface Measurement {
   width: string;
   length: string;
   orderId: string;
+  fixedLength?: string; // אורך קבוע (hight2) – for products with window + fixed section
   price?: string; // Automatically calculated based on product price and dimensions
   notes?: string; // Notes for the measurement
   tarisHazaza?: string; // 'yes' or 'no' for תריס הזזה (only for חלון category)
   taris?: string; // 'yes' or 'no' for תריס (only for חלון category)
   tarisType?: string; // 'אור' or 'מקוצף' for תריס type (only when תריס is 'yes')
+  // הוספת חלון מתקדמת – שמירה ב-DB
+  glassType?: string; // סוג זכוכית
+  ralColorCode?: string; // קוד צבע RAL (למשל RAL 9016)
+  ralColorName?: string; // שם צבע RAL
+  imageBase64?: string; // תמונת תצוגה (base64) – אופציונלי
 }
 
 export interface CustomFormula {
@@ -36,6 +43,8 @@ export interface CustomFormula {
   label: string;
   formula: string; // e.g., "length - 200", "width + 50", "(width - 30) / 2", or "yes"/"no" for תריס הזזה
   shutterMeasurement?: string; // For תריס הזזה when formula is "yes"
+  quantity?: number;
+  profileNumber?: string; // מס פרופיל – for selected measurement types
 }
 
 export interface Product {
@@ -76,11 +85,17 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export function DataProvider({ children }: { children: ReactNode }) {
+  const { logout } = useAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  const isUnauthorized = (err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    return msg.includes('Not authorized') || msg.includes('התחברות פגה') || msg.includes('התחבר מחדש');
+  };
 
   // Load products and customers from API on mount
   useEffect(() => {
@@ -99,6 +114,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ]);
     } catch (error) {
       console.error('Error refreshing data:', error);
+      if (isUnauthorized(error)) await logout();
     } finally {
       setIsLoading(false);
     }
@@ -272,6 +288,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           id: m.id,
           productName: m.productName,
           width: m.width,
+          fixedLength: m.fixedLength,
           length: m.length,
           orderId: m.orderId,
           price: m.price || m.computed_value || '0',
@@ -279,6 +296,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
           tarisHazaza: m.tarisHazaza || m.taris_hazaza,
           taris: m.taris,
           tarisType: m.tarisType || m.taris_type,
+          glassType: m.glassType,
+          ralColorCode: m.ralColorCode,
+          ralColorName: m.ralColorName,
+          imageBase64: m.imageBase64 ?? m.image_base64 ?? null,
         }));
         console.log('Formatted measurements:', formattedMeasurements);
         setMeasurements(formattedMeasurements);
@@ -289,6 +310,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             id: m.id,
             productName: m.productName,
             width: m.width,
+            fixedLength: m.fixedLength,
             length: m.length,
             orderId: m.orderId,
             price: m.price || m.computed_value || '0',
@@ -296,12 +318,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
             tarisHazaza: m.tarisHazaza || m.taris_hazaza,
             taris: m.taris,
             tarisType: m.tarisType || m.taris_type,
+            glassType: m.glassType,
+            ralColorCode: m.ralColorCode,
+            ralColorName: m.ralColorName,
+            imageBase64: m.imageBase64 ?? m.image_base64 ?? null,
           }));
           setMeasurements(formattedMeasurements);
         }
       }
     } catch (error) {
       console.error('Error loading measurements:', error);
+      if (isUnauthorized(error)) await logout();
     }
   };
 
@@ -385,7 +412,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         orderName: order.orderName,
         date: order.date,
         customerId: order.customerId,
-        status: order.status || 'Pending',
+        status: order.status || 'PENDING',
         price: order.price || '0',
       });
       
@@ -414,7 +441,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         orderName: order.orderName,
         date: order.date,
         customerId: order.customerId,
-        status: order.status,
+        status: order.status != null ? String(order.status) : undefined,
         price: order.price,
       });
       
@@ -504,12 +531,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
         typeId: null, // Can be added later if needed
         notes: measurement.notes || '',
       };
+      if (measurement.fixedLength !== undefined && measurement.fixedLength !== '') {
+        createData.fixedLength = measurement.fixedLength;
+      }
 
       // Always include taris fields - send the actual value or null
       // Make sure to send 'yes' or 'no' if they exist, otherwise null
       createData.taris_hazaza = measurement.tarisHazaza || null;
       createData.taris = measurement.taris || null;
       createData.taris_type = measurement.tarisType || null;
+
+      // הוספת חלון מתקדמת – מידות, סוג זכוכית, צבע RAL, תמונה (נשמר ב-DB)
+      createData.glassType = measurement.glassType ?? null;
+      createData.ralColorCode = measurement.ralColorCode ?? null;
+      createData.ralColorName = measurement.ralColorName ?? null;
+      createData.imageBase64 = measurement.imageBase64 ?? null;
 
       console.log('Creating measurement with data:', createData);
       console.log('Original measurement data:', {
@@ -526,12 +562,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
           productName: response.data.productName || measurement.productName,
           width: response.data.width || measurement.width,
           length: response.data.length || measurement.length,
+          fixedLength: response.data.fixedLength !== undefined ? response.data.fixedLength : measurement.fixedLength,
           orderId: response.data.orderId || measurement.orderId,
           price: response.data.price || '0',
           notes: response.data.notes || measurement.notes || '',
           tarisHazaza: response.data.tarisHazaza || response.data.taris_hazaza || measurement.tarisHazaza,
           taris: response.data.taris || measurement.taris,
           tarisType: response.data.tarisType || response.data.taris_type || measurement.tarisType,
+          glassType: response.data.glassType ?? measurement.glassType,
+          ralColorCode: response.data.ralColorCode ?? measurement.ralColorCode,
+          ralColorName: response.data.ralColorName ?? measurement.ralColorName,
+          imageBase64: response.data.imageBase64 ?? measurement.imageBase64,
         };
         setMeasurements([...measurements, newMeasurement]);
         
@@ -540,8 +581,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       } else {
         throw new Error(response?.message || 'Failed to create measurement');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error adding measurement:', error);
+      const msg = error?.message || '';
+      if (msg === 'Failed to fetch' || msg.includes('Network request failed') || msg.includes('לא ניתן להתחבר לשרת')) {
+        throw new Error('לא ניתן להתחבר לשרת. וודא שהשרת פועל (למשל localhost:3000) ושה־EXPO_PUBLIC_API_URL נכון.');
+      }
       throw error;
     }
   };
@@ -561,6 +606,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         orderId: measurement.orderId !== undefined ? measurement.orderId : existingMeasurement.orderId,
         notes: measurement.notes !== undefined ? measurement.notes : existingMeasurement.notes,
       };
+      // אורך קבוע (H2) – למוצרי קבוע תחתון, חייב לשלוח בעדכון כדי שהחישובים יהיו נכונים
+      if (measurement.fixedLength !== undefined) {
+        updateData.fixedLength = measurement.fixedLength !== null && measurement.fixedLength !== '' ? measurement.fixedLength : null;
+      } else if (existingMeasurement.fixedLength !== undefined) {
+        updateData.fixedLength = existingMeasurement.fixedLength !== null && existingMeasurement.fixedLength !== '' ? existingMeasurement.fixedLength : null;
+      }
 
       // Handle taris fields - always send if provided in measurement object
       // The measurement object from handleSave always includes these fields (even if null)
@@ -603,6 +654,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
         console.log('Keeping existing taris_type:', updateData.taris_type);
       }
 
+      if (measurement.glassType !== undefined) updateData.glassType = measurement.glassType;
+      if (measurement.ralColorCode !== undefined) updateData.ralColorCode = measurement.ralColorCode;
+      if (measurement.ralColorName !== undefined) updateData.ralColorName = measurement.ralColorName;
+      if (measurement.imageBase64 !== undefined) updateData.imageBase64 = measurement.imageBase64;
+
       console.log('Updating measurement with data:', updateData);
 
       const response = await measurementsAPI.update(id, updateData);
@@ -613,6 +669,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           productName: response.data.productName || existingMeasurement.productName,
           width: response.data.width || existingMeasurement.width,
           length: response.data.length || existingMeasurement.length,
+          fixedLength: response.data.fixedLength !== undefined ? response.data.fixedLength : existingMeasurement.fixedLength,
           orderId: response.data.orderId || existingMeasurement.orderId,
           price: response.data.price || existingMeasurement.price,
           notes: response.data.notes || existingMeasurement.notes || '',

@@ -24,10 +24,18 @@ If you see errors about the URL, set the environment variable:
 EXPO_PUBLIC_API_URL=http://localhost:3000/api
 ```
 
-**Or for physical device, use your computer's IP:**
-```env
-EXPO_PUBLIC_API_URL=http://192.168.1.XXX:3000/api
-```
+**For Expo Go on a physical device (phone/tablet):**  
+The device cannot use `localhost` — it must use your computer's IP on the same Wi‑Fi network.
+
+1. Find your PC's IP: run `ipconfig` (Windows) or `ifconfig` (Mac/Linux) and note the IPv4 address (e.g. `192.168.1.105`).
+2. In **alumFactory** create or edit `.env`:
+   ```env
+   EXPO_PUBLIC_API_URL=http://192.168.1.105:3000/api
+   ```
+   (Replace `192.168.1.105` with your actual IP.)
+3. Restart Expo so it picks up the new URL: stop the server (Ctrl+C), then run `npx expo start --clear`.
+4. Ensure the backend is running on your PC (`cd alumFactory-backend && npm run dev`).
+5. Open the app in Expo Go again and try login.
 
 ## Step 3: Test Database Connection
 

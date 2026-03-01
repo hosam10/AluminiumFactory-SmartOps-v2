@@ -2,16 +2,17 @@ import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { DOOR_OPTIONS, getFormulaLabelsByCategory, KIP_OPTIONS } from '@/constants/formula-labels';
-import { PRODUCT_CATEGORIES, type ProductCategory } from '@/constants/product-categories';
-import { Colors } from '@/constants/theme';
+import { DEFAULT_PROFILE_NUMBERS, DOOR_OPTIONS, getFormulaLabelsByCategory, KIP_OPTIONS, PROFILE_NUMBER_LABELS } from '@/constants/formula-labels';
+import { PRODUCT_CATEGORIES, WINDOW_SERIES, type ProductCategory } from '@/constants/product-categories';
+import { Colors, Typography } from '@/constants/theme';
 import { useData, type CustomFormula } from '@/contexts/data-context';
+import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { validateFormula } from '@/utils/formula-evaluator';
 import React, { useRef, useState } from 'react';
-import { Alert, Dimensions, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { Alert, Dimensions, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
 
 // Default formulas for predefined labels
@@ -33,6 +34,7 @@ const getDefaultFormula = (label: string): string => {
 
 export default function ProductsScreen() {
   const colorScheme = useColorScheme();
+  const { t } = useLanguage();
   const { products, addProduct, updateProduct, deleteProduct, isLoading: dataLoading, refreshData } = useData();
   const [modalVisible, setModalVisible] = useState(false);
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
@@ -53,6 +55,7 @@ export default function ProductsScreen() {
     shutterHeight: '',
     tarisEnabled: false,
     tarisFormula: '',
+    profileNumber: '',
   });
   const formulaInputRef = useRef<TextInput>(null);
   const [formulaCursorPosition, setFormulaCursorPosition] = useState(0);
@@ -79,6 +82,7 @@ export default function ProductsScreen() {
       shutterHeight: '',
       tarisEnabled: false,
       tarisFormula: '',
+      profileNumber: '',
     });
     setEditingFormula(null);
     setSelectedLabel('');
@@ -89,6 +93,19 @@ export default function ProductsScreen() {
 
   const openAddModal = () => {
     resetForm();
+    setModalVisible(true);
+  };
+
+  // Quick shortcut: create "Permanent" product (category: קבוע)
+  const openAddPermanentModal = () => {
+    resetForm();
+    setFormData({
+      productNum: '',
+      productName: 'Permanent',
+      price: '',
+      category: 'קבוע',
+      customFormulas: [],
+    });
     setModalVisible(true);
   };
 
@@ -127,6 +144,7 @@ export default function ProductsScreen() {
             shutterHeight: shutterHeight?.formula || '',
             tarisEnabled: false,
             tarisFormula: '',
+            profileNumber: '',
           });
         } else if (isTaris) {
           // Check if תריס calculation formula exists
@@ -139,6 +157,7 @@ export default function ProductsScreen() {
             shutterHeight: '',
             tarisEnabled: false,
             tarisFormula: tarisCalc?.formula || '',
+            profileNumber: '',
           });
         } else {
           setFormulaData({ 
@@ -148,6 +167,7 @@ export default function ProductsScreen() {
             shutterHeight: '',
             tarisEnabled: false,
             tarisFormula: '',
+            profileNumber: (existing as CustomFormula).profileNumber || '',
           });
         }
         setEditingFormula(existing);
@@ -165,6 +185,7 @@ export default function ProductsScreen() {
             shutterHeight: '',
             tarisEnabled: false,
             tarisFormula: '',
+            profileNumber: DEFAULT_PROFILE_NUMBERS[label] ?? '',
           });
           setEditingFormula(null);
           const cursorPos = defaultFormula.length;
@@ -290,9 +311,10 @@ export default function ProductsScreen() {
       return;
     }
 
+    const profileNum = PROFILE_NUMBER_LABELS.includes(selectedLabel as any) ? (formulaData.profileNumber?.trim() || undefined) : undefined;
     const newFormula: CustomFormula = editingFormula
-      ? { ...editingFormula, label: selectedLabel, formula: finalFormula }
-      : { id: Date.now().toString(), label: selectedLabel, formula: finalFormula };
+      ? { ...editingFormula, label: selectedLabel, formula: finalFormula, profileNumber: profileNum }
+      : { id: Date.now().toString(), label: selectedLabel, formula: finalFormula, profileNumber: profileNum };
 
     // Remove existing formula with same label (to avoid duplicates)
     let filteredFormulas;
@@ -389,15 +411,31 @@ export default function ProductsScreen() {
   const colors = Colors[colorScheme ?? 'light'];
   const [expandedProducts, setExpandedProducts] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
+  // Filter by window type (חלון): 1700, 7000, 7300, 7500, 2200, 2600, 9000, 9200, 9400, 7600
+  const [typeFilter, setTypeFilter] = useState<string>('');
 
-  // Filter products based on search query
+  const PRODUCT_TYPE_FILTER_OPTIONS: { value: string; label: string }[] = [
+    { value: '', label: 'הכל' },
+    ...WINDOW_SERIES.map((series) => ({ value: series, label: series })),
+  ];
+
+  // Filter by type then by search query. חלון כיס = 1700
   const filteredProducts = products.filter((product) => {
-    const query = searchQuery.toLowerCase();
-    return (
-      product.productNum.toLowerCase().includes(query) ||
-      product.productName.toLowerCase().includes(query) ||
-      product.price.toLowerCase().includes(query)
-    );
+    if (typeFilter) {
+      const num = (product.productNum ?? '').toString().trim();
+      const name = (product.productName ?? '').toString().trim();
+      let matchesType = name.startsWith(typeFilter) || num.startsWith(typeFilter);
+      if (typeFilter === '1700') {
+        matchesType = matchesType || name.includes('חלון כיס') || name.includes('כיס') || num.includes('כיס');
+      }
+      if (!matchesType) return false;
+    }
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return true;
+    const num = (product.productNum ?? '').toString().toLowerCase();
+    const name = (product.productName ?? '').toString().toLowerCase();
+    const price = (product.price ?? '').toString().toLowerCase();
+    return num.includes(query) || name.includes(query) || price.includes(query);
   });
 
   // Print/Export function
@@ -412,7 +450,7 @@ export default function ProductsScreen() {
       filteredProducts.forEach((product, index) => {
         content += `${index + 1}. Product #${product.productNum}\n`;
         content += `   Name: ${product.productName}\n`;
-        content += `   Price: ₪${parseFloat(product.price).toFixed(2)}\n`;
+        content += `   Price: ₪${(parseFloat(product.price || '0') || 0).toFixed(2)}\n`;
         if (product.customFormulas && product.customFormulas.length > 0) {
           content += `   Formulas: ${product.customFormulas.length}\n`;
         }
@@ -450,13 +488,6 @@ export default function ProductsScreen() {
     <ThemedView style={styles.container}>
       <ThemedView style={styles.header}>
         <ThemedText type="title" style={styles.title}>Products</ThemedText>
-        <TouchableOpacity
-          style={[styles.addButton, { backgroundColor: colors.tint }]}
-          onPress={openAddModal}
-        >
-          <IconSymbol name="plus" size={24} color="#fff" />
-          <ThemedText style={styles.addButtonText}>Add Product</ThemedText>
-        </TouchableOpacity>
       </ThemedView>
 
       <DashboardToolbar />
@@ -492,6 +523,26 @@ export default function ProductsScreen() {
         </TouchableOpacity>
       </ThemedView>
 
+      <View style={[styles.typeFilterRow, { borderBottomColor: colors.border || colors.icon + '30' }]}>
+        {PRODUCT_TYPE_FILTER_OPTIONS.map((opt) => (
+          <TouchableOpacity
+            key={opt.value || 'all'}
+            style={[
+              styles.typeFilterBtn,
+              {
+                backgroundColor: typeFilter === opt.value ? (colors.tint || '#2563eb') : (colors.backgroundElevated || colors.background),
+                borderColor: typeFilter === opt.value ? (colors.tint || '#2563eb') : (colors.border || colors.icon + '40'),
+              },
+            ]}
+            onPress={() => setTypeFilter(opt.value)}
+          >
+            <ThemedText style={[styles.typeFilterBtnText, { color: typeFilter === opt.value ? '#fff' : colors.text }]}>
+              {opt.label}
+            </ThemedText>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
         {dataLoading ? (
           <ThemedView style={styles.emptyContainer}>
@@ -506,7 +557,7 @@ export default function ProductsScreen() {
               {searchQuery ? 'No products found' : 'No products yet'}
             </ThemedText>
             <ThemedText style={styles.emptySubtext}>
-              {searchQuery ? 'Try a different search term' : 'Tap &quot;Add Product&quot; to get started'}
+              {searchQuery ? 'Try a different search term' : 'No products in the database'}
             </ThemedText>
           </ThemedView>
         ) : (
@@ -517,17 +568,13 @@ export default function ProductsScreen() {
             >
               <ThemedView style={styles.productInfo}>
                 <ThemedView style={styles.productRow}>
-                  <ThemedText style={styles.label}>Product #:</ThemedText>
-                  <ThemedText style={styles.value}>{product.productNum}</ThemedText>
-                </ThemedView>
-                <ThemedView style={styles.productRow}>
                   <ThemedText style={styles.label}>Name:</ThemedText>
                   <ThemedText style={styles.value}>{product.productName}</ThemedText>
                 </ThemedView>
                 <ThemedView style={styles.productRow}>
                   <ThemedText style={styles.label}>Price:</ThemedText>
                   <ThemedText style={[styles.value, styles.priceText]}>
-                    ₪{parseFloat(product.price).toFixed(2)}
+                    ₪{(parseFloat(product.price || '0') || 0).toFixed(2)}
                   </ThemedText>
                 </ThemedView>
                 {product.category && (
@@ -562,7 +609,7 @@ export default function ProductsScreen() {
                   <ThemedText style={[styles.viewFormulasButtonText, { color: colors.tint }]}>
                     {expandedProducts.has(product.id) ? 'Hide Formulas' : 'View Formulas'}
                   </ThemedText>
-                  <ThemedText style={{ color: colors.tint, fontSize: 16 }}>
+                  <ThemedText style={{ color: colors.tint, fontSize: 18 }}>
                     {expandedProducts.has(product.id) ? '▼' : '▶'}
                   </ThemedText>
                 </TouchableOpacity>
@@ -608,6 +655,7 @@ export default function ProductsScreen() {
         visible={modalVisible}
         animationType="fade"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={closeModal}
       >
         <ThemedView style={styles.modalOverlay}>
@@ -778,7 +826,7 @@ export default function ProductsScreen() {
                               )}
                             </ThemedView>
                             <TouchableOpacity
-                              style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#e0e0e0' }]}
+                              style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#fff' }]}
                               onPress={() => openAddFormulaModal(label)}
                             >
                               <IconSymbol 
@@ -816,7 +864,7 @@ export default function ProductsScreen() {
                               )}
                             </ThemedView>
                             <TouchableOpacity
-                              style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#e0e0e0' }]}
+                              style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#fff' }]}
                               onPress={() => openAddFormulaModal(option)}
                             >
                               <IconSymbol 
@@ -854,7 +902,7 @@ export default function ProductsScreen() {
                               )}
                             </ThemedView>
                             <TouchableOpacity
-                              style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#e0e0e0' }]}
+                              style={[styles.predefinedFormulaButton, { backgroundColor: existingFormula ? colors.tint : '#fff' }]}
                               onPress={() => openAddFormulaModal(option)}
                             >
                               <IconSymbol 
@@ -886,7 +934,7 @@ export default function ProductsScreen() {
                   <TouchableOpacity
                     style={[
                       styles.modalButton, 
-                      { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }
+                      { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }
                     ]}
                     onPress={closeModal}
                     disabled={isLoading}
@@ -914,6 +962,7 @@ export default function ProductsScreen() {
         visible={formulaModalVisible}
         animationType="fade"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={() => {
           setFormulaModalVisible(false);
           resetFormulaForm();
@@ -953,7 +1002,7 @@ export default function ProductsScreen() {
                         <TouchableOpacity
                           key={label}
                           style={[styles.labelOption, { 
-                            backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0',
+                            backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff',
                             borderColor: colors.icon
                           }]}
                           onPress={() => {
@@ -974,6 +1023,7 @@ export default function ProductsScreen() {
                                   shutterHeight: shutterHeight?.formula || '',
                                   tarisEnabled: false,
                                   tarisFormula: '',
+                                  profileNumber: '',
                                 });
                               } else if (isTaris) {
                                 // Check if תריס calculation formula exists
@@ -986,6 +1036,7 @@ export default function ProductsScreen() {
                                   shutterHeight: '',
                                   tarisEnabled: existing.formula === 'yes',
                                   tarisFormula: tarisCalc?.formula || '',
+                                  profileNumber: '',
                                 });
                               } else {
                                 setFormulaData({ 
@@ -995,6 +1046,7 @@ export default function ProductsScreen() {
                                   shutterHeight: '',
                                   tarisEnabled: false,
                                   tarisFormula: '',
+                                  profileNumber: (existing as CustomFormula).profileNumber || '',
                                 });
                               }
                               setEditingFormula(existing);
@@ -1008,6 +1060,7 @@ export default function ProductsScreen() {
             shutterHeight: '',
             tarisEnabled: false,
             tarisFormula: '',
+            profileNumber: DEFAULT_PROFILE_NUMBERS[label] ?? '',
           });
           setEditingFormula(null);
         }
@@ -1105,7 +1158,7 @@ export default function ProductsScreen() {
                         <ThemedText style={[styles.formulaInsertButtonText, { color: colors.tint }]}>width</ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                         onPress={() => {
                           isProgrammaticInsertRef.current = true;
                           const insertText = '+';
@@ -1125,7 +1178,7 @@ export default function ProductsScreen() {
                         <ThemedText style={styles.formulaOperatorButtonText}>+</ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                         onPress={() => {
                           isProgrammaticInsertRef.current = true;
                           const insertText = '-';
@@ -1145,7 +1198,7 @@ export default function ProductsScreen() {
                         <ThemedText style={styles.formulaOperatorButtonText}>-</ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                         onPress={() => {
                           isProgrammaticInsertRef.current = true;
                           const insertText = '*';
@@ -1165,7 +1218,7 @@ export default function ProductsScreen() {
                         <ThemedText style={styles.formulaOperatorButtonText}>×</ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                         onPress={() => {
                           isProgrammaticInsertRef.current = true;
                           const insertText = '/';
@@ -1187,7 +1240,7 @@ export default function ProductsScreen() {
                     </ThemedView>
                     <ThemedView style={styles.formulaButtonsRow}>
                       <TouchableOpacity
-                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                         onPress={() => {
                           isProgrammaticInsertRef.current = true;
                           const insertText = '(';
@@ -1207,7 +1260,7 @@ export default function ProductsScreen() {
                         <ThemedText style={styles.formulaOperatorButtonText}>(</ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                        style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                         onPress={() => {
                           isProgrammaticInsertRef.current = true;
                           const insertText = ')';
@@ -1307,6 +1360,25 @@ export default function ProductsScreen() {
                     />
                   </ThemedView>
                   
+                  {PROFILE_NUMBER_LABELS.includes(selectedLabel as any) && (
+                    <ThemedView style={styles.inputGroup}>
+                      <ThemedText style={styles.inputLabel}>מספר מס פרופיל</ThemedText>
+                      <TextInput
+                        style={[styles.input, {
+                          color: colors.text,
+                          borderColor: colors.icon,
+                          backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5',
+                        }]}
+                        placeholder="מס פרופיל"
+                        placeholderTextColor={colors.icon}
+                        value={formulaData.profileNumber}
+                        onChangeText={(text) => setFormulaData({ ...formulaData, profileNumber: text })}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                    </ThemedView>
+                  )}
+                  
                   {/* Quick Insert Buttons */}
                 <ThemedView style={styles.formulaButtonsContainer}>
                   <ThemedText style={styles.formulaButtonsLabel}>Quick Insert:</ThemedText>
@@ -1353,7 +1425,7 @@ export default function ProductsScreen() {
                       <ThemedText style={[styles.formulaInsertButtonText, { color: colors.tint }]}>width</ThemedText>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = '+';
@@ -1373,7 +1445,7 @@ export default function ProductsScreen() {
                       <ThemedText style={styles.formulaOperatorButtonText}>+</ThemedText>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = '-';
@@ -1393,7 +1465,7 @@ export default function ProductsScreen() {
                       <ThemedText style={styles.formulaOperatorButtonText}>-</ThemedText>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = '*';
@@ -1413,7 +1485,7 @@ export default function ProductsScreen() {
                       <ThemedText style={styles.formulaOperatorButtonText}>×</ThemedText>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = '/';
@@ -1435,7 +1507,7 @@ export default function ProductsScreen() {
                   </ThemedView>
                   <ThemedView style={styles.formulaButtonsRow}>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = '(';
@@ -1455,7 +1527,7 @@ export default function ProductsScreen() {
                       <ThemedText style={styles.formulaOperatorButtonText}>(</ThemedText>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = ')';
@@ -1475,7 +1547,7 @@ export default function ProductsScreen() {
                       <ThemedText style={styles.formulaOperatorButtonText}>)</ThemedText>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }]}
+                      style={[styles.formulaOperatorButton, { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }]}
                       onPress={() => {
                         isProgrammaticInsertRef.current = true;
                         const insertText = ' ';
@@ -1508,7 +1580,7 @@ export default function ProductsScreen() {
                 <TouchableOpacity
                   style={[
                     styles.modalButton, 
-                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#e0e0e0' }
+                    { backgroundColor: colorScheme === 'dark' ? '#3a3a3a' : '#fff' }
                   ]}
                   onPress={closeFormulaModal}
                 >
@@ -1557,8 +1629,15 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  headerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+  },
   title: {
-    fontSize: isMobile ? 24 : 32,
+    fontSize: isMobile ? 28 : 36,
     fontWeight: '700',
     letterSpacing: -0.5,
   },
@@ -1584,7 +1663,7 @@ const styles = StyleSheet.create({
   },
   addButtonText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '600',
     letterSpacing: 0.3,
   },
@@ -1609,7 +1688,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 18,
     paddingVertical: 0,
   },
   clearButton: {
@@ -1634,6 +1713,24 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  typeFilterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingHorizontal: isMobile ? 12 : 20,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  typeFilterBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    borderWidth: 1.5,
+  },
+  typeFilterBtnText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
   scrollView: {
     flex: 1,
   },
@@ -1650,13 +1747,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: isMobile ? 24 : 40,
   },
   emptyText: {
-    fontSize: isMobile ? 20 : 24,
+    fontSize: isMobile ? 24 : 28,
     fontWeight: '700',
     marginTop: isMobile ? 20 : 24,
     letterSpacing: -0.3,
   },
   emptySubtext: {
-    fontSize: isMobile ? 14 : 16,
+    fontSize: isMobile ? 16 : 18,
     marginTop: isMobile ? 10 : 12,
     opacity: 0.6,
     textAlign: 'center',
@@ -1705,13 +1802,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   label: {
-    fontSize: isMobile ? 13 : 14,
+    fontSize: isMobile ? 15 : 16,
     fontWeight: '600',
     opacity: 0.65,
     letterSpacing: 0.2,
   },
   value: {
-    fontSize: isMobile ? 15 : 16,
+    fontSize: isMobile ? 17 : 18,
     fontWeight: '600',
     letterSpacing: 0.1,
   },
@@ -1761,6 +1858,13 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1772,6 +1876,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: isMobile ? '100%' : 520,
     maxHeight: '90%',
+    minHeight: isMobile ? 280 : 320,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -1806,7 +1911,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   inputLabel: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '600',
     letterSpacing: 0.2,
     marginBottom: 2,
@@ -1822,7 +1927,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderRadius: 12,
     padding: 16,
-    fontSize: 16,
+    fontSize: 18,
     minHeight: 52,
   },
   modalActions: {
@@ -1906,9 +2011,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   formulaText: {
-    fontSize: 12,
+    fontSize: 14,
     opacity: 0.7,
-    fontFamily: 'monospace',
+    fontFamily: Typography.fontFamily,
   },
   formulaActions: {
     flexDirection: 'row',
@@ -2004,8 +2109,8 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   formulaPreviewFormula: {
-    fontSize: 12,
-    fontFamily: 'monospace',
+    fontSize: 14,
+    fontFamily: Typography.fontFamily,
     opacity: 0.7,
     marginLeft: 8,
   },
@@ -2045,8 +2150,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   predefinedFormulaValue: {
-    fontSize: 12,
-    fontFamily: 'monospace',
+    fontSize: 14,
+    fontFamily: Typography.fontFamily,
     opacity: 0.8,
   },
   predefinedFormulaPlaceholder: {

@@ -14,6 +14,7 @@ export default function OrdersScreen() {
   const { customers, orders, measurements, addOrder, updateOrder, deleteOrder, getCustomerById } = useData();
   const [modalVisible, setModalVisible] = useState(false);
   const [customerPickerVisible, setCustomerPickerVisible] = useState(false);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [editingOrder, setEditingOrder] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -430,26 +431,55 @@ export default function OrdersScreen() {
         visible={customerPickerVisible}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setCustomerPickerVisible(false)}
+        onRequestClose={() => { setCustomerPickerVisible(false); setCustomerSearchQuery(''); }}
       >
         <ThemedView style={styles.modalOverlay}>
           <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.pickerModalContent}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">Select Customer</ThemedText>
-              <TouchableOpacity onPress={() => setCustomerPickerVisible(false)}>
+              <TouchableOpacity onPress={() => { setCustomerPickerVisible(false); setCustomerSearchQuery(''); }}>
                 <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
               </TouchableOpacity>
             </ThemedView>
+            <ThemedView style={[styles.pickerSearchRow, { borderColor: colors.icon + '40', backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5' }]}>
+              <IconSymbol name="magnifyingglass" size={18} color={colors.icon} style={styles.pickerSearchIcon} />
+              <TextInput
+                style={[styles.pickerSearchInput, { color: colors.text }]}
+                placeholder="Search by name or phone..."
+                placeholderTextColor={colors.icon}
+                value={customerSearchQuery}
+                onChangeText={setCustomerSearchQuery}
+                autoCorrect={false}
+              />
+              {customerSearchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setCustomerSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <IconSymbol name="xmark.circle.fill" size={18} color={colors.icon} />
+                </TouchableOpacity>
+              )}
+            </ThemedView>
             {(() => {
               const availableCustomers = customers.filter(c => c.availability === 'Available');
+              const q = customerSearchQuery.trim().toLowerCase();
+              const filtered = q
+                ? availableCustomers.filter((c) =>
+                    c.name.toLowerCase().includes(q) ||
+                    (c.phone && c.phone.toLowerCase().includes(q)) ||
+                    (c.address && c.address.toLowerCase().includes(q))
+                  )
+                : availableCustomers;
               return availableCustomers.length === 0 ? (
                 <ThemedView style={styles.emptyPickerContainer}>
                   <ThemedText style={styles.emptyPickerText}>No available customers</ThemedText>
                   <ThemedText style={styles.emptyPickerSubtext}>Please add available customers first</ThemedText>
                 </ThemedView>
+              ) : filtered.length === 0 ? (
+                <ThemedView style={styles.emptyPickerContainer}>
+                  <ThemedText style={styles.emptyPickerText}>No matches</ThemedText>
+                  <ThemedText style={styles.emptyPickerSubtext}>Try a different search</ThemedText>
+                </ThemedView>
               ) : (
                 <FlatList
-                  data={availableCustomers}
+                  data={filtered}
                   keyExtractor={(item) => item.id}
                   renderItem={({ item }) => (
                   <TouchableOpacity
@@ -701,6 +731,23 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     padding: 20,
     maxHeight: '60%',
+  },
+  pickerSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  pickerSearchIcon: {
+    marginRight: 8,
+  },
+  pickerSearchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 4,
   },
   modalHeader: {
     flexDirection: 'row',

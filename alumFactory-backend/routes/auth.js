@@ -66,7 +66,7 @@ router.post('/signup', [
 });
 
 // @route   POST /api/auth/login
-// @desc    Login user
+// @desc    Login user – בודק אימייל וסיסמה מול טבלת users ב-Database
 // @access  Public
 router.post('/login', [
   body('email').isEmail().withMessage('Please provide a valid email'),
@@ -83,12 +83,12 @@ router.post('/login', [
     }
 
     const { email, password } = req.body;
-    
-    console.log('=== Login Attempt ===');
+
+    console.log('=== Login Attempt (checking against DB) ===');
     console.log('Email:', email);
     console.log('Password provided:', password ? 'Yes (length: ' + password.length + ')' : 'No');
 
-    // Check if user exists
+    // 1) שליפת המשתמש מטבלת users ב-Database לפי אימייל
     const user = await User.findByEmail(email);
     if (!user) {
       console.log('❌ Login failed: User not found for email:', email);
@@ -127,8 +127,8 @@ router.post('/login', [
       });
     }
 
-    // Check password
-    console.log('Comparing password...');
+    // 2) בדיקת סיסמה מול ה-password_hash ששמור ב-Database (bcrypt)
+    console.log('Comparing password against DB hash...');
     const isPasswordMatch = await User.comparePassword(password, user.password_hash);
     console.log('Password match result:', isPasswordMatch);
     
