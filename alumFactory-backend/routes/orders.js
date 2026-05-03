@@ -8,16 +8,22 @@ const router = express.Router();
 // All routes require authentication
 router.use(protect);
 
+const userId = (req) => req.user?.id ?? req.user?.user_id;
+// כל חשבון (כולל סגל Staff) רואה ויוצר רק הזמנות משלו (created_by).
+
 // @route   GET /api/orders
-// @desc    Get all orders
+// @desc    Get all orders for the logged-in user (Staff/Admin/user – each has own list)
 // @access  Private
 router.get('/', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
       `SELECT o.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address
        FROM orders o
        LEFT JOIN customers c ON o.customer_id = c.customer_id
-       ORDER BY o.created_at DESC`
+       WHERE o.created_by = ?
+       ORDER BY o.created_at DESC`,
+      [uid]
     );
     
     const orders = rows.map(order => ({
@@ -49,16 +55,17 @@ router.get('/', async (req, res) => {
 });
 
 // @route   GET /api/orders/:id
-// @desc    Get single order
+// @desc    Get single order (only if belongs to current user)
 // @access  Private
 router.get('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
       `SELECT o.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address
        FROM orders o
        LEFT JOIN customers c ON o.customer_id = c.customer_id
-       WHERE o.order_id = ?`,
-      [req.params.id]
+       WHERE o.order_id = ? AND o.created_by = ?`,
+      [req.params.id, uid]
     );
     
     if (rows.length === 0) {
@@ -114,10 +121,12 @@ router.post('/', [
 
     const { orderName, date, customerId, status } = req.body;
 
-    // Verify customer exists
+    const uid = userId(req);
+
+    // Verify customer exists and belongs to current user
     const [customerRows] = await pool.query(
-      'SELECT * FROM customers WHERE customer_id = ?',
-      [customerId]
+      'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+      [customerId, uid]
     );
 
     if (customerRows.length === 0) {
@@ -127,13 +136,10 @@ router.post('/', [
       });
     }
 
-    // Get user ID from request (set by protect middleware)
-    const userId = req.user?.id || req.user?.user_id || null;
-
     // Insert order
     const [result] = await pool.query(
       'INSERT INTO orders (customer_id, order_name, order_date, status, total_price, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-      [customerId, orderName, date, status || 'PENDING', 0, userId]
+      [customerId, orderName, date, status || 'PENDING', 0, uid]
     );
 
     // Get created order with customer info
@@ -172,13 +178,14 @@ router.post('/', [
 // @access  Private
 router.put('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const { orderName, date, customerId, price } = req.body;
     const statusFromBody = req.body.status !== undefined && req.body.status !== null ? String(req.body.status).trim() : null;
 
-    // Check if order exists
+    // Check if order exists and belongs to current user
     const [checkRows] = await pool.query(
-      'SELECT * FROM orders WHERE order_id = ?',
-      [req.params.id]
+      'SELECT * FROM orders WHERE order_id = ? AND created_by = ?',
+      [req.params.id, uid]
     );
 
     if (checkRows.length === 0) {
@@ -190,11 +197,11 @@ router.put('/:id', async (req, res) => {
 
     const existingOrder = checkRows[0];
 
-    // If customerId is being updated, verify it exists
+    // If customerId is being updated, verify it exists and belongs to user
     if (customerId) {
       const [customerRows] = await pool.query(
-        'SELECT * FROM customers WHERE customer_id = ?',
-        [customerId]
+        'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+        [customerId, uid]
       );
 
       if (customerRows.length === 0) {
@@ -233,9 +240,9 @@ router.put('/:id', async (req, res) => {
     }
 
     if (updates.length > 0) {
-      values.push(req.params.id);
+      values.push(req.params.id, uid);
       await pool.query(
-        `UPDATE orders SET ${updates.join(', ')} WHERE order_id = ?`,
+        `UPDATE orders SET ${updates.join(', ')} WHERE order_id = ? AND created_by = ?`,
         values
       );
     }
@@ -245,8 +252,8 @@ router.put('/:id', async (req, res) => {
       `SELECT o.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address
        FROM orders o
        LEFT JOIN customers c ON o.customer_id = c.customer_id
-       WHERE o.order_id = ?`,
-      [req.params.id]
+       WHERE o.order_id = ? AND o.created_by = ?`,
+      [req.params.id, uid]
     );
 
     const order = rows[0];
@@ -272,13 +279,14 @@ router.put('/:id', async (req, res) => {
 });
 
 // @route   DELETE /api/orders/:id
-// @desc    Delete order
+// @desc    Delete order (only if belongs to current user)
 // @access  Private
 router.delete('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
-      'SELECT * FROM orders WHERE order_id = ?',
-      [req.params.id]
+      'SELECT * FROM orders WHERE order_id = ? AND created_by = ?',
+      [req.params.id, uid]
     );
 
     if (rows.length === 0) {
@@ -289,8 +297,8 @@ router.delete('/:id', async (req, res) => {
     }
 
     await pool.query(
-      'DELETE FROM orders WHERE order_id = ?',
-      [req.params.id]
+      'DELETE FROM orders WHERE order_id = ? AND created_by = ?',
+      [req.params.id, uid]
     );
 
     res.json({

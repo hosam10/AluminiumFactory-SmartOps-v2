@@ -45,26 +45,26 @@ export const Colors = {
 
 // ─── Typography ───────────────────────────────────────────────────────────
 // גופן Noto Sans נטען ב-`app/_layout.tsx` (NotoSans_400Regular, NotoSans_600SemiBold, NotoSans_700Bold)
-// ב-RTL (עברית) נשתמש בסקייל מעט גדול יותר כי לפעמים הפונט נראה קטן יותר ביחס ללטינית.
+// סקייל RTL עדין – נשמר קריא בלי להגדיל יתר על המידה
 const fontRegular = 'NotoSans_400Regular';
 const fontSemiBold = 'NotoSans_600SemiBold';
 const fontBold = 'NotoSans_700Bold';
-const TYPOGRAPHY_SCALE = I18nManager.isRTL ? 1.12 : 1;
+const TYPOGRAPHY_SCALE = I18nManager.isRTL ? 1.06 : 1;
 const s = (n: number) => Math.round(n * TYPOGRAPHY_SCALE);
 
-// גופנים מוגדלים לכל הפרויקט (גדול וברור)
+// טיפוגרפיה מאוזנת – פחות עומס ויזואלי, קריאה נוחה
 export const Typography = {
   fontFamily: fontRegular,
   fontSemiBold,
   fontBold,
-  display: { fontSize: s(42), fontWeight: '700' as const, lineHeight: s(50), fontFamily: fontBold },
-  title: { fontSize: s(34), fontWeight: '700' as const, lineHeight: s(42), fontFamily: fontBold },
-  subtitle: { fontSize: s(26), fontWeight: '600' as const, lineHeight: s(34), fontFamily: fontSemiBold },
-  body: { fontSize: s(22), fontWeight: '400' as const, lineHeight: s(34), fontFamily: fontRegular },
-  bodyStrong: { fontSize: s(22), fontWeight: '600' as const, lineHeight: s(34), fontFamily: fontSemiBold },
-  caption: { fontSize: s(20), fontWeight: '400' as const, lineHeight: s(28), fontFamily: fontRegular },
-  captionStrong: { fontSize: s(20), fontWeight: '600' as const, lineHeight: s(28), fontFamily: fontSemiBold },
-  overline: { fontSize: s(18), fontWeight: '600' as const, lineHeight: s(24), letterSpacing: 0.5, fontFamily: fontSemiBold },
+  display: { fontSize: s(32), fontWeight: '700' as const, lineHeight: s(40), fontFamily: fontBold },
+  title: { fontSize: s(26), fontWeight: '700' as const, lineHeight: s(34), fontFamily: fontBold },
+  subtitle: { fontSize: s(20), fontWeight: '600' as const, lineHeight: s(28), fontFamily: fontSemiBold },
+  body: { fontSize: s(17), fontWeight: '400' as const, lineHeight: s(26), fontFamily: fontRegular },
+  bodyStrong: { fontSize: s(17), fontWeight: '600' as const, lineHeight: s(26), fontFamily: fontSemiBold },
+  caption: { fontSize: s(15), fontWeight: '400' as const, lineHeight: s(22), fontFamily: fontRegular },
+  captionStrong: { fontSize: s(15), fontWeight: '600' as const, lineHeight: s(22), fontFamily: fontSemiBold },
+  overline: { fontSize: s(13), fontWeight: '600' as const, lineHeight: s(18), letterSpacing: 0.4, fontFamily: fontSemiBold },
 };
 
 // ─── Spacing & Radius (לשימוש עקבי) ───────────────────────────────────────

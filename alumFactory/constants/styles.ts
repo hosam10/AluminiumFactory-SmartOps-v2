@@ -1,4 +1,4 @@
-import { StyleSheet, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 /**
  * Professional styling constants for the entire application

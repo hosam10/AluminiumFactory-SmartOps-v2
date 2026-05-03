@@ -8,13 +8,18 @@ const router = express.Router();
 // All routes require authentication
 router.use(protect);
 
+const userId = (req) => req.user?.id ?? req.user?.user_id;
+// כל חשבון (כולל סגל Staff) רואה ויוצר רק לקוחות משלו (user_id).
+
 // @route   GET /api/customers
-// @desc    Get all customers for the logged-in user
+// @desc    Get all customers for the logged-in user (Staff/Admin/user – each has own list)
 // @access  Private
 router.get('/', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
-      'SELECT * FROM customers ORDER BY created_at DESC'
+      'SELECT * FROM customers WHERE user_id = ? ORDER BY created_at DESC',
+      [uid]
     );
     
     // Map database fields to frontend format
@@ -41,13 +46,14 @@ router.get('/', async (req, res) => {
 });
 
 // @route   GET /api/customers/:id
-// @desc    Get single customer
+// @desc    Get single customer (only if belongs to current user)
 // @access  Private
 router.get('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
-      'SELECT * FROM customers WHERE customer_id = ?',
-      [req.params.id]
+      'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+      [req.params.id, uid]
     );
     
     if (rows.length === 0) {
@@ -97,15 +103,16 @@ router.post('/', [
 
     const { name, phone, address, availability } = req.body;
     const dbAvailability = availability === 'Disable' ? 'Unavailable' : 'Available';
+    const uid = userId(req);
 
     const [result] = await pool.query(
-      'INSERT INTO customers (name, phone, address, availability) VALUES (?, ?, ?, ?)',
-      [name, phone, address, dbAvailability]
+      'INSERT INTO customers (name, phone, address, availability, user_id) VALUES (?, ?, ?, ?, ?)',
+      [name, phone, address, dbAvailability, uid]
     );
 
     const [rows] = await pool.query(
-      'SELECT * FROM customers WHERE customer_id = ?',
-      [result.insertId]
+      'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+      [result.insertId, uid]
     );
 
     const customer = rows[0];
@@ -134,12 +141,13 @@ router.post('/', [
 // @access  Private
 router.put('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const { name, phone, address, availability } = req.body;
     
-    // Check if customer exists
+    // Check if customer exists and belongs to current user
     const [checkRows] = await pool.query(
-      'SELECT * FROM customers WHERE customer_id = ?',
-      [req.params.id]
+      'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+      [req.params.id, uid]
     );
 
     if (checkRows.length === 0) {
@@ -177,15 +185,15 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    values.push(req.params.id);
+    values.push(req.params.id, uid);
     await pool.query(
-      `UPDATE customers SET ${updates.join(', ')} WHERE customer_id = ?`,
+      `UPDATE customers SET ${updates.join(', ')} WHERE customer_id = ? AND user_id = ?`,
       values
     );
 
     const [rows] = await pool.query(
-      'SELECT * FROM customers WHERE customer_id = ?',
-      [req.params.id]
+      'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+      [req.params.id, uid]
     );
 
     const customer = rows[0];
@@ -210,13 +218,14 @@ router.put('/:id', async (req, res) => {
 });
 
 // @route   DELETE /api/customers/:id
-// @desc    Delete customer
+// @desc    Delete customer (only if belongs to current user)
 // @access  Private
 router.delete('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
-      'SELECT * FROM customers WHERE customer_id = ?',
-      [req.params.id]
+      'SELECT * FROM customers WHERE customer_id = ? AND user_id = ?',
+      [req.params.id, uid]
     );
 
     if (rows.length === 0) {
@@ -227,8 +236,8 @@ router.delete('/:id', async (req, res) => {
     }
 
     await pool.query(
-      'DELETE FROM customers WHERE customer_id = ?',
-      [req.params.id]
+      'DELETE FROM customers WHERE customer_id = ? AND user_id = ?',
+      [req.params.id, uid]
     );
 
     res.json({

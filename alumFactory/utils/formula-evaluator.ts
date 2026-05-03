@@ -41,7 +41,6 @@ export function evaluateFormula(formula: string, length: number, width: number, 
     }
 
     // Use Function constructor to evaluate (safer than eval)
-    // eslint-disable-next-line no-new-func
     const result = new Function('return ' + expression)();
     
     if (typeof result !== 'number' || isNaN(result) || !isFinite(result)) {
@@ -94,7 +93,7 @@ export function validateFormula(formula: string): { valid: boolean; error?: stri
     if (isNaN(result) || !isFinite(result)) {
       return { valid: false, error: 'Formula produces invalid result' };
     }
-  } catch (error) {
+  } catch {
     return { valid: false, error: 'Invalid formula syntax' };
   }
 

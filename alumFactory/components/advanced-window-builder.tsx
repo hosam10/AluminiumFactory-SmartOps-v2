@@ -2,13 +2,15 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Alert,
   Dimensions,
-  Modal,
+  I18nManager,
+  Platform,
   ScrollView,
   StyleSheet,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SheetModal } from '@/components/sheet-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Colors } from '@/constants/theme';
@@ -19,10 +21,11 @@ import {
   type FixedSection,
   type PartPartitions,
 } from '@/constants/window-types';
+import { PRODUCT_CATEGORIES, type ProductCategory } from '@/constants/product-categories';
 import { useData } from '@/contexts/data-context';
 import { captureRef } from '@/utils/view-shot-capture';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const PREVIEW_MAX = Math.min(320, SCREEN_WIDTH - 48);
 const FRAME_THICKNESS = 14;
 const PARTITION_THICKNESS = 3;
@@ -71,6 +74,44 @@ function createEmptyPart(): PartPartitions {
 
 type WingsCount = 2 | 3 | 4 | 6;
 
+/** סדר סדרות חלון להצגה: 1700, 2200, 2600, 7xxx, 9xxx */
+const WINDOW_SERIES_ORDER = [1700, 2200, 2600, 7000, 7300, 7500, 7600, 9000, 9200, 9400];
+type SeriesFilterValue = number | 'rest' | null;
+
+/** מחזיר מספר סדרה משם מוצר – תחילה מספר בתחילת השם, אחרת חיפוש סדרה מוכרת (1700, 7000, 7600...) */
+function getSeriesFromName(name: string): number | null {
+  const n = name.trim();
+  const leadingMatch = n.match(/^\s*(\d+)/);
+  if (leadingMatch) {
+    const num = parseInt(leadingMatch[1], 10);
+    if (WINDOW_SERIES_ORDER.includes(num)) return num;
+    return num;
+  }
+  for (const series of WINDOW_SERIES_ORDER) {
+    const re = new RegExp(`(^|[^0-9])${series}([^0-9]|$)`);
+    if (re.test(n)) return series;
+  }
+  return null;
+}
+
+/** מחזיר אינדקס סדר סדרה להצגה */
+function getWindowSeriesOrder(name: string): number {
+  const num = getSeriesFromName(name) ?? 0;
+  const idx = WINDOW_SERIES_ORDER.indexOf(num);
+  if (idx >= 0) return idx;
+  return WINDOW_SERIES_ORDER.length + num;
+}
+
+/** ממיין שמות מוצרי חלון לפי סדרה (1700, 7000, 7600...) ואז לפי שם */
+function sortWindowProductNames(names: string[]): string[] {
+  return [...names].sort((a, b) => {
+    const orderA = getWindowSeriesOrder(a);
+    const orderB = getWindowSeriesOrder(b);
+    if (orderA !== orderB) return orderA - orderB;
+    return a.localeCompare(b);
+  });
+}
+
 /** מפיק מספר כנפיים וסוג קבוע (עליון/תחתון/ללא) משם המוצר */
 function parseWindowConfigFromProductName(name: string | null): { wingsCount: WingsCount; fixedSection: FixedSection } {
   if (!name || typeof name !== 'string') return { wingsCount: 2, fixedSection: 'none' };
@@ -116,24 +157,72 @@ export function AdvancedWindowBuilder(props: AdvancedWindowBuilderProps) {
   const [internalSelectedProduct, setInternalSelectedProduct] = useState<string | null>(null);
   const [productSelectOpen, setProductSelectOpen] = useState(false);
   const [productSearchFilter, setProductSearchFilter] = useState('');
+  const [productCategoryFilter, setProductCategoryFilter] = useState<ProductCategory>('חלון');
+  const [productSeriesFilter, setProductSeriesFilter] = useState<SeriesFilterValue>(null);
   const selectedWindowType = selectedWindowTypeProp ?? internalSelectedProduct;
 
-  const windowProductNames = useMemo(() => {
+  /** שמות מוצרים לפי קטגוריה נבחרת (ממוינים בחלון לפי סדרה) */
+  const productNamesByCategory = useMemo(() => {
     const list = Array.isArray(products) ? products : [];
-    const fromDb = list.filter((p: { category?: string }) => p.category === 'חלון').map((p: { productName: string }) => p.productName);
-    if (fromDb.length > 0) return fromDb;
-    return DEFAULT_WINDOW_TYPES;
-  }, [products]);
+    const cat = productCategoryFilter;
+    const fromDb = list
+      .filter((p: { category?: string }) => (p.category || '') === cat)
+      .map((p: { productName: string }) => p.productName);
+    if (cat === 'חלון') {
+      const raw = fromDb.length > 0 ? fromDb : DEFAULT_WINDOW_TYPES;
+      return sortWindowProductNames(raw);
+    }
+    return fromDb.sort((a: string, b: string) => a.localeCompare(b));
+  }, [products, productCategoryFilter]);
 
   const filteredWindowProductNames = useMemo(() => {
     const q = (productSearchFilter || '').trim().replace(/\s+/g, ' ');
-    if (!q) return windowProductNames;
-    const words = q.split(/\s+/).filter(Boolean);
-    return windowProductNames.filter((name) => {
-      const n = name.trim();
-      return words.every((word) => n.includes(word));
+    let list = productNamesByCategory;
+    if (q) {
+      const words = q.split(/\s+/).filter(Boolean);
+      list = list.filter((name) => {
+        const n = name.trim();
+        return words.every((word) => n.includes(word));
+      });
+    }
+    if (productCategoryFilter === 'חלון' && productSeriesFilter != null) {
+      if (productSeriesFilter === 'rest') {
+        list = list.filter((name) => getSeriesFromName(name) == null);
+      } else {
+        list = list.filter((name) => getSeriesFromName(name) === productSeriesFilter);
+      }
+    }
+    return list;
+  }, [productNamesByCategory, productSearchFilter, productCategoryFilter, productSeriesFilter]);
+
+  /** בחלון: כפתורים לכל הסוגים – הכל, 1700, 7000, 7600, 2200, 2600, 7300, 7500, 9000, 9200, 9400, אחר */
+  const windowSeriesChips: { value: SeriesFilterValue; label: string }[] = useMemo(() => {
+    const chips: { value: SeriesFilterValue; label: string }[] = [{ value: null, label: 'הכל' }];
+    WINDOW_SERIES_ORDER.forEach((s) => {
+      chips.push({ value: s as SeriesFilterValue, label: String(s) });
     });
-  }, [windowProductNames, productSearchFilter]);
+    const hasRest = productNamesByCategory.some((name) => getSeriesFromName(name) == null);
+    if (hasRest) chips.push({ value: 'rest', label: 'אחר' });
+    return chips;
+  }, [productNamesByCategory]);
+
+  /** רשימה מקובצת לפי סדרה (רק לקטגוריה חלון) */
+  const groupedBySeries = useMemo(() => {
+    if (productCategoryFilter !== 'חלון') return [];
+    const map = new Map<number | string, string[]>();
+    filteredWindowProductNames.forEach((name) => {
+      const s = getSeriesFromName(name);
+      const key = s ?? ('other' as const);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(name);
+    });
+    const groups: { series: number | string; names: string[] }[] = [];
+    WINDOW_SERIES_ORDER.forEach((num) => {
+      if (map.has(num)) groups.push({ series: num, names: map.get(num)! });
+    });
+    if (map.has('other')) groups.push({ series: 'other', names: map.get('other')! });
+    return groups;
+  }, [filteredWindowProductNames, productCategoryFilter]);
 
   const { wingsCount, fixedSection } = useMemo(
     () => parseWindowConfigFromProductName(selectedWindowType),
@@ -299,15 +388,15 @@ export function AdvancedWindowBuilder(props: AdvancedWindowBuilderProps) {
           <ThemedText type="subtitle" style={[styles.sectionTitleNumber, { backgroundColor: colors.tint + '28', color: colors.tint }]}>1</ThemedText>
           <ThemedText type="subtitle" style={styles.sectionTitleText}>סוג חלון</ThemedText>
         </View>
-        <ThemedText style={styles.label}>בחר מוצר</ThemedText>
+        <ThemedText style={styles.productSelectLabel}>בחר מוצר</ThemedText>
         <TouchableOpacity
           onPress={() => setProductSelectOpen(true)}
-          style={[styles.selectTrigger, { borderColor: colors.icon + '40', backgroundColor: colors.background }]}
+          style={[styles.productSelectTrigger, { borderColor: colors.tint + '99', backgroundColor: colors.background }]}
         >
-          <ThemedText style={[styles.selectTriggerText, { color: selectedWindowType ? colors.text : colors.icon }]} numberOfLines={2}>
+          <ThemedText style={[styles.productSelectTriggerText, { color: selectedWindowType ? colors.text : colors.icon }]} numberOfLines={2}>
             {selectedWindowType || '— בחר סוג חלון —'}
           </ThemedText>
-          <ThemedText style={[styles.selectChevron, { color: colors.icon }]}>▾</ThemedText>
+          <ThemedText style={[styles.productSelectChevron, { color: colors.tint }]}>▾</ThemedText>
         </TouchableOpacity>
         {selectedWindowType && (
           <TouchableOpacity
@@ -319,47 +408,122 @@ export function AdvancedWindowBuilder(props: AdvancedWindowBuilderProps) {
         )}
       </ThemedView>
 
-      <Modal visible={productSelectOpen} transparent animationType="fade">
-        <TouchableOpacity style={styles.selectOverlay} activeOpacity={1} onPress={() => { setProductSelectOpen(false); setProductSearchFilter(''); }}>
-          <TouchableOpacity activeOpacity={1} onPress={() => {}} style={styles.selectModalCenter}>
-            <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.selectDropdown, { borderColor: colors.icon + '30' }]}>
-              <ThemedText type="subtitle" style={styles.selectModalTitle}>בחר סוג חלון</ThemedText>
-              <ThemedText style={[styles.selectFilterLabel, { color: colors.icon }]}>חיפוש / סינון</ThemedText>
-              <TextInput
-              style={[styles.selectFilterInput, { color: colors.text, borderColor: colors.icon + '40', backgroundColor: colors.background }]}
-              placeholder="הקלד לסינון רשימה..."
-              placeholderTextColor={colors.icon}
-              value={productSearchFilter}
-              onChangeText={setProductSearchFilter}
-              textAlign="right"
-              placeholderTextAlign="right"
-            />
-            <ScrollView style={styles.selectScroll} keyboardShouldPersistTaps="handled">
-              {filteredWindowProductNames.length === 0 ? (
-                <ThemedText style={[styles.selectFilterEmpty, { color: colors.icon }]}>אין תוצאות</ThemedText>
-              ) : (
-                filteredWindowProductNames.map((name) => (
+      <SheetModal
+        visible={productSelectOpen}
+        onClose={() => {
+          setProductSelectOpen(false);
+          setProductSearchFilter('');
+          setProductCategoryFilter('חלון');
+          setProductSeriesFilter(null);
+        }}
+        title="בחר מוצר"
+        size="large"
+      >
+            <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.productSelectDropdown, { borderColor: colors.icon + '30' }]}>
+              <ThemedText style={[styles.productSelectFilterLabel, { color: colors.text, marginBottom: 8 }]}>קטגוריה</ThemedText>
+              <View style={[styles.productSeriesChipsWrap, I18nManager.isRTL && { flexDirection: 'row-reverse' }]}>
+                {PRODUCT_CATEGORIES.map((cat) => (
                   <TouchableOpacity
-                    key={name}
+                    key={cat}
                     onPress={() => {
-                      setInternalSelectedProduct(name);
-                      setProductSelectOpen(false);
-                      setProductSearchFilter('');
+                      setProductCategoryFilter(cat);
+                      setProductSeriesFilter(null);
                     }}
-                    style={[styles.selectOption, { borderColor: colors.icon + '30', backgroundColor: selectedWindowType === name ? colors.tint + '15' : 'transparent' }]}
+                    style={[styles.productSeriesChip, { backgroundColor: productCategoryFilter === cat ? colors.tint : colors.background, borderColor: colors.tint + '99' }]}
                   >
-                    <ThemedText style={[styles.selectOptionText, selectedWindowType === name && { color: colors.tint, fontWeight: '600' }]} numberOfLines={2}>{name}</ThemedText>
+                    <ThemedText style={[styles.productSeriesChipText, { color: productCategoryFilter === cat ? '#fff' : colors.text }]}>{cat}</ThemedText>
                   </TouchableOpacity>
-                ))
+                ))}
+              </View>
+              {productCategoryFilter === 'חלון' && (
+                <>
+                  <ThemedText style={[styles.productSelectFilterLabel, { color: colors.text, marginBottom: 8 }]}>סוג חלון</ThemedText>
+                  <View style={[styles.productSeriesChipsWrap, I18nManager.isRTL && { flexDirection: 'row-reverse' }]}>
+                    {windowSeriesChips.map(({ value, label }) => (
+                      <TouchableOpacity
+                        key={label}
+                        onPress={() => setProductSeriesFilter(productSeriesFilter === value ? null : value)}
+                        style={[styles.productSeriesChip, { backgroundColor: productSeriesFilter === value ? colors.tint : colors.background, borderColor: colors.tint + '99' }]}
+                      >
+                        <ThemedText style={[styles.productSeriesChipText, { color: productSeriesFilter === value ? '#fff' : colors.text }]}>{label}</ThemedText>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
               )}
-            </ScrollView>
-            <TouchableOpacity onPress={() => { setProductSelectOpen(false); setProductSearchFilter(''); }} style={[styles.selectCloseBtn, { borderColor: colors.icon }]}>
-              <ThemedText style={[styles.addPartitionBtnText, { color: colors.icon }]}>סגור</ThemedText>
-            </TouchableOpacity>
+              <ThemedText style={[styles.productSelectFilterLabel, { color: colors.text }]}>חיפוש</ThemedText>
+              <TextInput
+                style={[styles.productSelectFilterInput, { color: colors.text, borderColor: colors.tint + '60', backgroundColor: colors.background }]}
+                placeholder="הקלד שם מוצר או מילות מפתח..."
+                placeholderTextColor={colors.icon}
+                value={productSearchFilter}
+                onChangeText={setProductSearchFilter}
+                textAlign="right"
+                autoFocus
+              />
+              <ScrollView style={styles.productSelectScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
+                {filteredWindowProductNames.length === 0 ? (
+                  <ThemedText style={[styles.productSelectFilterEmpty, { color: colors.icon }]}>אין תוצאות. נסה חיפוש או קטגוריה אחרת.</ThemedText>
+                ) : productCategoryFilter === 'חלון' ? (
+                  groupedBySeries.map(({ series, names }) => (
+                    <View key={String(series)} style={styles.productSeriesGroup}>
+                      <ThemedText style={[styles.productSeriesGroupTitle, { color: colors.tint }]}>{series === 'other' ? 'אחר' : series}</ThemedText>
+                      {names.map((name) => (
+                        <TouchableOpacity
+                          key={name}
+                          onPress={() => {
+                            setInternalSelectedProduct(name);
+                            setProductSelectOpen(false);
+                            setProductSearchFilter('');
+                            setProductCategoryFilter('חלון');
+                            setProductSeriesFilter(null);
+                          }}
+                          style={[styles.productSelectOption, { borderColor: colors.icon + '40', backgroundColor: selectedWindowType === name ? colors.tint + '18' : 'transparent' }]}
+                        >
+                          <ThemedText style={[styles.productSelectOptionText, selectedWindowType === name && { color: colors.tint, fontWeight: '600' }]} numberOfLines={2}>{name}</ThemedText>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  ))
+                ) : (
+                  filteredWindowProductNames.map((name) => (
+                    <TouchableOpacity
+                      key={name}
+                      onPress={() => {
+                        setInternalSelectedProduct(name);
+                        setProductSelectOpen(false);
+                        setProductSearchFilter('');
+                        setProductCategoryFilter('חלון');
+                        setProductSeriesFilter(null);
+                      }}
+                      style={[styles.productSelectOption, { borderColor: colors.icon + '40', backgroundColor: selectedWindowType === name ? colors.tint + '18' : 'transparent' }]}
+                    >
+                      <ThemedText style={[styles.productSelectOptionText, selectedWindowType === name && { color: colors.tint, fontWeight: '600' }]} numberOfLines={2}>{name}</ThemedText>
+                    </TouchableOpacity>
+                  ))
+                )}
+              </ScrollView>
             </ThemedView>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </Modal>
+      </SheetModal>
+
+      <SheetModal
+        visible={glassSelectOpen}
+        onClose={() => setGlassSelectOpen(false)}
+        title="בחר סוג זכוכית"
+        size="compact"
+      >
+        <ScrollView style={styles.selectScroll} keyboardShouldPersistTaps="handled">
+          {GLASS_TYPES.map((name) => (
+            <TouchableOpacity
+              key={name}
+              onPress={() => { setSelectedGlassType(name); setGlassSelectOpen(false); }}
+              style={[styles.selectOption, { borderColor: colors.icon + '30', backgroundColor: selectedGlassType === name ? colors.tint + '15' : 'transparent' }]}
+            >
+              <ThemedText style={[styles.selectOptionText, selectedGlassType === name && { color: colors.tint, fontWeight: '600' }]}>{name}</ThemedText>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </SheetModal>
 
       <ScrollView
         style={styles.scroll}
@@ -427,28 +591,6 @@ export function AdvancedWindowBuilder(props: AdvancedWindowBuilderProps) {
             <ThemedText style={[styles.clearBtnText, { color: colors.icon }]}>נקה בחירה</ThemedText>
           </TouchableOpacity>
         )}
-
-        <Modal visible={glassSelectOpen} transparent animationType="fade">
-          <TouchableOpacity style={styles.selectOverlay} activeOpacity={1} onPress={() => setGlassSelectOpen(false)}>
-            <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.selectDropdown, { borderColor: colors.icon + '40' }]} onStartShouldSetResponder={() => true}>
-              <ThemedText type="subtitle" style={styles.sectionTitle}>בחר סוג זכוכית</ThemedText>
-              <ScrollView style={styles.selectScroll} keyboardShouldPersistTaps="handled">
-                {GLASS_TYPES.map((name) => (
-                  <TouchableOpacity
-                    key={name}
-                    onPress={() => { setSelectedGlassType(name); setGlassSelectOpen(false); }}
-                    style={[styles.selectOption, { borderColor: colors.icon + '30', backgroundColor: selectedGlassType === name ? colors.tint + '15' : 'transparent' }]}
-                  >
-                    <ThemedText style={[styles.selectOptionText, selectedGlassType === name && { color: colors.tint, fontWeight: '600' }]}>{name}</ThemedText>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-              <TouchableOpacity onPress={() => setGlassSelectOpen(false)} style={[styles.selectCloseBtn, { borderColor: colors.icon }]}>
-                <ThemedText style={[styles.addPartitionBtnText, { color: colors.icon }]}>סגור</ThemedText>
-              </TouchableOpacity>
-            </ThemedView>
-          </TouchableOpacity>
-        </Modal>
 
         <ThemedText style={styles.subsectionLabel}>צבע מסגרת (RAL)</ThemedText>
         <View style={styles.colorGrid}>
@@ -866,17 +1008,140 @@ const styles = StyleSheet.create({
   },
   selectTriggerText: { fontSize: 16, flex: 1 },
   selectChevron: { fontSize: 12, marginRight: 8 },
+  /* בחר מוצר – גדול וברור */
+  productSelectLabel: {
+    fontSize: 17,
+    fontWeight: '600',
+    marginBottom: 12,
+    opacity: 1,
+  },
+  productSelectTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 2,
+    borderRadius: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    minHeight: 60,
+  },
+  productSelectTriggerText: { fontSize: 17, flex: 1 },
+  productSelectChevron: { fontSize: 18, marginRight: 8 },
   selectOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    width: SCREEN_WIDTH,
+    minHeight: SCREEN_HEIGHT,
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 0,
   },
   selectModalCenter: {
     width: '100%',
     maxWidth: 520,
     alignSelf: 'center',
+  },
+  productSelectModalCenter: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
+    maxWidth: SCREEN_WIDTH,
+    alignSelf: 'center',
+  },
+  productSelectDropdown: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    borderWidth: 0,
+    borderRadius: 0,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 24,
+  },
+  productSelectModalTitle: {
+    fontSize: 24,
+    fontWeight: '700',
+    marginBottom: 20,
+    textAlign: 'center',
+    letterSpacing: 0.3,
+  },
+  productSelectFilterLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: 8,
+    opacity: 0.95,
+  },
+  productSelectFilterInput: {
+    borderWidth: 1.5,
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    fontSize: 17,
+    marginBottom: 16,
+  },
+  productSelectFilterEmpty: {
+    fontSize: 16,
+    textAlign: 'center',
+    paddingVertical: 40,
+    opacity: 0.85,
+  },
+  productSeriesChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 16,
+    marginHorizontal: -4,
+  },
+  productSeriesChip: {
+    paddingVertical: 11,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    marginHorizontal: 4,
+    marginVertical: 4,
+  },
+  productSeriesChipText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  productSeriesGroup: {
+    marginBottom: 20,
+  },
+  productSeriesGroupTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    marginBottom: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  productSelectScroll: {
+    flex: 1,
+  },
+  productSelectOption: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    marginBottom: 10,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.06,
+        shadowRadius: 3,
+      },
+      android: { elevation: 2 },
+    }),
+  },
+  productSelectOptionText: { fontSize: 17 },
+  productSelectCloseBtn: {
+    borderWidth: 0,
+    borderRadius: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    alignSelf: 'center',
+    marginTop: 20,
+    minWidth: 140,
   },
   selectDropdown: {
     borderWidth: 1,
@@ -916,13 +1181,13 @@ const styles = StyleSheet.create({
   },
   selectOptionText: { fontSize: 16 },
   selectCloseBtn: {
-    borderWidth: 2,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    borderWidth: 0,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
     alignSelf: 'center',
-    marginTop: 16,
-    minWidth: 100,
+    marginTop: 18,
+    minWidth: 120,
   },
   windowTypeList: {
     flexDirection: 'row',

@@ -1,13 +1,14 @@
+import { SheetModal } from '@/components/sheet-modal';
 import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors, Typography } from '@/constants/theme';
+import { Colors } from '@/constants/theme';
 import { useData } from '@/contexts/data-context';
 import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import React, { useState } from 'react';
-import { Alert, Dimensions, FlatList, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Dimensions, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -356,25 +357,20 @@ export default function OrdersScreen() {
         )}
       </ScrollView>
 
-      <Modal
+      <SheetModal
         visible={modalVisible}
-        animationType="slide"
-        transparent={true}
-        statusBarTranslucent
-        onRequestClose={closeModal}
+        onClose={closeModal}
+        title={editingOrder ? 'Edit Order' : 'Add Order'}
+        size="large"
       >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.modalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">
-                {editingOrder ? 'Edit Order' : 'Add Order'}
-              </ThemedText>
-              <TouchableOpacity onPress={closeModal}>
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-
-            <ThemedView style={styles.form}>
+        <ScrollView
+          style={{ flexGrow: 1 }}
+          contentContainerStyle={{ paddingBottom: 20 }}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+        >
+          <ThemedView style={styles.form}>
               <ThemedView style={styles.inputGroup}>
                 <ThemedText style={styles.inputLabel}>Order Name *</ThemedText>
                 <TextInput
@@ -391,31 +387,43 @@ export default function OrdersScreen() {
               </ThemedView>
 
               <ThemedView style={styles.inputGroup}>
-                <ThemedText style={styles.inputLabel}>Customer *</ThemedText>
+                <ThemedText style={styles.inputLabel}>{t('orders.customerLabel')}</ThemedText>
                 <TouchableOpacity
-                  style={[styles.input, styles.pickerButton, { 
-                    borderColor: colors.icon,
-                    backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5'
-                  }]}
+                  style={[
+                    styles.input,
+                    styles.pickerButton,
+                    {
+                      borderColor: formData.customerId ? colors.icon : colors.tint + '99',
+                      borderStyle: formData.customerId ? 'solid' : 'dashed',
+                      backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f8fafc',
+                      minHeight: 52,
+                    },
+                  ]}
                   onPress={() => setCustomerListExpanded((v) => !v)}
                   activeOpacity={0.7}
                 >
-                  <ThemedText style={[styles.pickerText, { color: formData.customerId ? colors.text : colors.icon }]}>
-                    {selectedCustomer ? selectedCustomer.name : 'Select Customer'}
-                  </ThemedText>
-                  <IconSymbol name={customerListExpanded ? 'chevron.up' : 'chevron.down'} size={20} color={colors.icon} />
+                  <View style={styles.pickerButtonContent}>
+                    <ThemedText style={[styles.pickerText, { color: formData.customerId ? colors.text : colors.icon }]}>
+                      {selectedCustomer ? selectedCustomer.name : t('orders.selectCustomer')}
+                    </ThemedText>
+                    {!formData.customerId && (
+                      <ThemedText style={[styles.pickerHint, { color: colors.icon }]}>{t('orders.selectCustomerHint')}</ThemedText>
+                    )}
+                  </View>
+                  <IconSymbol name={customerListExpanded ? 'chevron.up' : 'chevron.down'} size={22} color={colors.tint} />
                 </TouchableOpacity>
                 {customerListExpanded && (
-                  <View style={styles.customerInlineWrap}>
-                    <View style={[styles.customerSearchRow, { borderColor: colors.icon + '40', backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5' }]}>
+                  <View style={[styles.customerInlineWrap, { borderColor: colors.border, borderWidth: 1, backgroundColor: colors.backgroundElevated }]}>
+                    <View style={[styles.customerSearchRow, { borderColor: colors.border, backgroundColor: colorScheme === 'dark' ? '#1e293b' : '#f1f5f9' }]}>
                       <IconSymbol name="magnifyingglass" size={18} color={colors.icon} style={styles.customerSearchIcon} />
                       <TextInput
                         style={[styles.customerSearchInput, { color: colors.text }]}
-                        placeholder="Search by name or phone..."
+                        placeholder={t('orders.searchCustomerPlaceholder')}
                         placeholderTextColor={colors.icon}
                         value={customerSearchQuery}
                         onChangeText={setCustomerSearchQuery}
                         autoCorrect={false}
+                        autoFocus
                       />
                       {customerSearchQuery.length > 0 && (
                         <TouchableOpacity onPress={() => setCustomerSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -425,8 +433,8 @@ export default function OrdersScreen() {
                     </View>
                     {customers.length === 0 ? (
                       <ThemedView style={styles.emptyPickerContainer}>
-                        <ThemedText style={styles.emptyPickerText}>No customers yet</ThemedText>
-                        <ThemedText style={styles.emptyPickerSubtext}>Add customers first</ThemedText>
+                        <ThemedText style={styles.emptyPickerText}>{t('orders.noCustomersYet')}</ThemedText>
+                        <ThemedText style={styles.emptyPickerSubtext}>{t('orders.addCustomersFirst')}</ThemedText>
                       </ThemedView>
                     ) : (() => {
                       const q = customerSearchQuery.trim().toLowerCase();
@@ -439,17 +447,18 @@ export default function OrdersScreen() {
                         : customers;
                       return filtered.length === 0 ? (
                         <ThemedView style={styles.emptyPickerContainer}>
-                          <ThemedText style={styles.emptyPickerText}>No matches</ThemedText>
-                          <ThemedText style={styles.emptyPickerSubtext}>Try a different search</ThemedText>
+                          <ThemedText style={styles.emptyPickerText}>{t('orders.noMatches')}</ThemedText>
+                          <ThemedText style={styles.emptyPickerSubtext}>{t('orders.tryDifferentSearch')}</ThemedText>
                         </ThemedView>
                       ) : (
-                        <ScrollView style={styles.customerInlineScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                        <ScrollView style={styles.customerInlineScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true}>
                           {filtered.map((item) => (
                             <TouchableOpacity
                               key={item.id}
                               style={[
                                 styles.customerOption,
-                                formData.customerId === item.id && { backgroundColor: colors.tint + '20' }
+                                { borderColor: colors.border + '80' },
+                                formData.customerId === item.id && { backgroundColor: colors.tint + '18', borderColor: colors.tint + '60' },
                               ]}
                               onPress={() => {
                                 setFormData((prev) => ({ ...prev, customerId: item.id }));
@@ -465,7 +474,7 @@ export default function OrdersScreen() {
                                 ) : null}
                               </View>
                               {formData.customerId === item.id && (
-                                <IconSymbol name="chevron.right" size={20} color={colors.tint} />
+                                <IconSymbol name="checkmark.circle.fill" size={22} color={colors.tint} />
                               )}
                             </TouchableOpacity>
                           ))}
@@ -499,7 +508,6 @@ export default function OrdersScreen() {
                   <>
                     <TouchableOpacity
                       style={[styles.input, {
-                        color: colors.text,
                         borderColor: colors.icon,
                         backgroundColor: colorScheme === 'dark' ? '#2a2a2a' : '#f5f5f5',
                         paddingVertical: 12,
@@ -599,10 +607,9 @@ export default function OrdersScreen() {
                   </ThemedText>
                 </TouchableOpacity>
               </ThemedView>
-            </ThemedView>
           </ThemedView>
-        </ThemedView>
-      </Modal>
+        </ScrollView>
+      </SheetModal>
     </ThemedView>
   );
 }
@@ -897,23 +904,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  pickerButtonContent: {
+    flex: 1,
+    gap: 2,
+  },
   pickerText: {
     fontSize: 16,
+    fontWeight: '500',
+  },
+  pickerHint: {
+    fontSize: 13,
+    marginTop: 2,
+    opacity: 0.85,
   },
   customerInlineWrap: {
-    marginTop: 10,
-    maxHeight: 280,
-    borderRadius: 8,
+    marginTop: 12,
+    maxHeight: 300,
+    borderRadius: 12,
     overflow: 'hidden',
+    padding: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 4,
+      },
+    }),
   },
   customerSearchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 8,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
   },
   customerSearchIcon: {
     marginRight: 8,
@@ -924,12 +953,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   customerInlineScroll: {
-    maxHeight: 220,
+    maxHeight: 240,
   },
   customerOption: {
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: 8,
+    padding: 14,
+    borderRadius: 10,
+    marginBottom: 6,
+    borderWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',

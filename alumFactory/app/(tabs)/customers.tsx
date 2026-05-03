@@ -1,3 +1,4 @@
+import { SheetModal } from '@/components/sheet-modal';
 import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -7,7 +8,7 @@ import { useData } from '@/contexts/data-context';
 import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import React, { useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, TextInput, TouchableOpacity, Platform, Share, Dimensions, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, TextInput, TouchableOpacity, Platform, Share, Dimensions, View } from 'react-native';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
@@ -72,7 +73,7 @@ export default function CustomersScreen() {
           title: 'Customers Report',
         });
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to generate report');
     }
   };
@@ -285,25 +286,20 @@ export default function CustomersScreen() {
         )}
       </ScrollView>
 
-      <Modal
+      <SheetModal
         visible={modalVisible}
-        animationType="slide"
-        transparent={true}
-        statusBarTranslucent
-        onRequestClose={closeModal}
+        onClose={closeModal}
+        title={editingCustomer ? 'Edit Customer' : 'Add Customer'}
+        size="large"
       >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.modalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">
-                {editingCustomer ? 'Edit Customer' : 'Add Customer'}
-              </ThemedText>
-              <TouchableOpacity onPress={closeModal}>
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-
-            <ThemedView style={styles.form}>
+        <ScrollView
+          style={{ flexGrow: 1 }}
+          contentContainerStyle={{ paddingBottom: 20 }}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+        >
+          <ThemedView style={styles.form}>
               <ThemedView style={styles.inputGroup}>
                 <ThemedText style={styles.inputLabel}>Name *</ThemedText>
                 <TextInput
@@ -413,10 +409,9 @@ export default function CustomersScreen() {
                   </ThemedText>
                 </TouchableOpacity>
               </ThemedView>
-            </ThemedView>
           </ThemedView>
-        </ThemedView>
-      </Modal>
+        </ScrollView>
+      </SheetModal>
     </ThemedView>
   );
 }

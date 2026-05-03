@@ -16,27 +16,42 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 const translations: Record<Language, Record<string, string>> = {
   he: {
     // Navigation
-    'nav.dashboard': 'לוח בקרה',
+    'nav.dashboard': 'דף ראשי',
     'nav.products': 'מוצרים',
     'nav.orders': 'הזמנות',
     'nav.customers': 'לקוחות',
     'nav.measurements': 'מדידות',
     'nav.search': 'חיפוש',
     'nav.materials': 'חומרים',
-    
+    'nav.cuttingPlan': 'תוכנית חיתוך',
+
+    // Cutting plan (פרופילים לפי מס׳ + צבע – אריזה למוט 6 מ׳)
+    'cuttingPlan.title': 'תוכנית חיתוך פרופילים',
+    'cuttingPlan.hint':
+      'נבחרים לקוח והזמנה. כל חלון (מדידה) בנפרד; לכל פרופיל וצבע – אריזה למוט 6 מ״מ (FFD).',
+    'cuttingPlan.barLength': 'אורך מוט',
+    'cuttingPlan.totalRods': 'סה״כ מוטות',
+    'cuttingPlan.totalCuts': 'סה״כ חיתוכים',
+    'cuttingPlan.totalWaste': 'סה״כ שארית',
+    'cuttingPlan.empty': 'אין פרופילים מחושבים להזמנה זו (בדוק מדידות ונוסחאות מוצר).',
+    'cuttingPlan.printError': 'בחר הזמנה להדפסה',
+    'cuttingPlan.openMaterials': 'הזמנת חומרים – אותה הזמנה',
+    'cuttingPlan.noCutsForWindow': 'אין חיתוכי פרופיל למדידה זו',
+
     // Common
     'common.add': 'הוסף',
     'common.edit': 'ערוך',
     'common.delete': 'מחק',
     'common.save': 'שמור',
     'common.cancel': 'ביטול',
+    'common.back': 'חזרה',
     'common.search': 'חפש',
     'common.print': 'הדפס',
     'common.loading': 'טוען...',
     'common.noData': 'אין נתונים',
     
     // Dashboard
-    'dashboard.title': 'לוח בקרה',
+    'dashboard.title': 'דף ראשי',
     'dashboard.welcome': 'ברוך הבא',
     'dashboard.welcomeBack': 'ברוך שובך',
     'dashboard.products': 'מוצרים',
@@ -44,6 +59,24 @@ const translations: Record<Language, Record<string, string>> = {
     'dashboard.customers': 'לקוחות',
     'dashboard.measurements': 'מדידות',
     'dashboard.quickActions': 'פעולות מהירות',
+    'dashboard.suiteSubtitle': 'ניהול תפעול · אלומיניום',
+    'dashboard.dataSnapshot': 'סקירת נתונים',
+    'dashboard.modules': 'מודולי מערכת',
+    'dashboard.enterModule': 'כניסה למודול',
+    'dashboard.records': 'רשומות',
+    'dashboard.recentOrders': 'הזמנות אחרונות',
+    'dashboard.recentProducts': 'מוצרים אחרונים',
+    'dashboard.recentCustomers': 'לקוחות אחרונות',
+    'dashboard.openCustomers': 'ללקוחות',
+    'dashboard.openOrders': 'להזמנות',
+    'dashboard.openMaterials': 'לחומרים',
+    'dashboard.materialsHint': 'צפייה בחומרים',
+    'dashboard.colNumber': 'מס׳',
+    'dashboard.colName': 'שם',
+    'dashboard.colDate': 'תאריך',
+    'dashboard.colStatus': 'סטטוס',
+    'dashboard.search': 'חיפוש',
+    'dashboard.searchHint': 'הזמנות, לקוחות ומוצרים',
     'dashboard.useToolbar': 'השתמש בסרגל הכלים למעלה כדי לנווט לחלקים שונים של האפליקציה',
     
     // Materials
@@ -68,12 +101,26 @@ const translations: Record<Language, Record<string, string>> = {
     'materials.glass': 'זכוכית',
     'materials.allMaterials': 'כל החומרים',
     'materials.orderType': 'סוג הזמנה',
-    
+    'materials.selectCustomer': 'בחר לקוח',
+    'materials.selectCustomerPlaceholder': 'לחץ לבחירת לקוח',
+    'materials.selectCustomerFirst': 'בחר תחילה לקוח',
+    'materials.glassOrder': 'הזמנת זכוכית',
+    'materials.materialsOrder': 'הזמנת חומרים',
+    'materials.width': 'רוחב',
+    'materials.height': 'גובה',
+    'materials.quantity': 'כמות',
+    'materials.profileNumber': 'מס׳ פרופיל',
+    'materials.profileShape': 'צורת הפרופיל',
+    'materials.profileName': 'שם הפרופיל',
+    'materials.color': 'צבע',
+    'materials.openCuttingPlan': 'תוכנית חיתוך – לאותה הזמנה',
+
     // Search
     'search.title': 'חיפוש',
     'search.subtitle': 'עוזר AI מופעל על ידי ChatGPT',
     'search.placeholder': 'שאל אותי כל דבר...',
-    'search.welcome': 'שלום! אני ChatGPT, העוזר האישי שלך. אני יכול לענות על שאלות, לעזור בקוד, להסביר מושגים ועוד. מה תרצה לדעת?',
+    'search.welcome':
+      'שלום! אני עוזר AI (ChatGPT) עם גישה לרשימת המוצרים שלך במערכת. אפשר לשאול על מחירים, מספרי מוצר, קטגוריות או להשוות ביניהם — וגם שאלות כלליות. מה תרצה לדעת?',
     
     // Orders
     'orders.title': 'הזמנות',
@@ -85,6 +132,12 @@ const translations: Record<Language, Record<string, string>> = {
     'orders.tryDifferent': 'נסה מונח חיפוש אחר',
     'orders.addCustomerFirst': 'אנא הוסף לפחות לקוח אחד תחילה',
     'orders.tapToStart': 'לחץ על "הוסף הזמנה" כדי להתחיל',
+    'orders.selectCustomerHint': 'לחץ לבחירת לקוח',
+    'orders.searchCustomerPlaceholder': 'חיפוש לפי שם או טלפון...',
+    'orders.noCustomersYet': 'אין עדיין לקוחות',
+    'orders.addCustomersFirst': 'הוסף לקוחות תחילה',
+    'orders.noMatches': 'לא נמצאו התאמות',
+    'orders.tryDifferentSearch': 'נסה חיפוש אחר',
     'orders.loading': 'טוען הזמנות...',
     'orders.reportTitle': 'דוח הזמנות',
     'orders.generated': 'נוצר',
@@ -137,6 +190,8 @@ const translations: Record<Language, Record<string, string>> = {
     'products.totalProducts': 'סה"כ מוצרים',
     'products.editProduct': 'עריכת מוצר',
     'products.addProductModal': 'הוספת מוצר',
+    'products.hasCap': 'כובע',
+    'products.hasCapHint': 'מוצר הדורש כובע לפרופיל',
     
     // Customers
     'customers.title': 'לקוחות',
@@ -312,13 +367,28 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.measurements': 'Measurements',
     'nav.search': 'Search',
     'nav.materials': 'Materials',
-    
+    'nav.cuttingPlan': 'Cutting plan',
+
+    // Cutting plan
+    'cuttingPlan.title': 'Profile cutting plan',
+    'cuttingPlan.hint':
+      'Pick a customer and order. Cuts are taken from measurements per profile # and color; packing into 6 m bars reduces waste (FFD).',
+    'cuttingPlan.barLength': 'Bar length',
+    'cuttingPlan.totalRods': 'Total bars',
+    'cuttingPlan.totalCuts': 'Total cuts',
+    'cuttingPlan.totalWaste': 'Total offcut',
+    'cuttingPlan.empty': 'No profile cuts for this order (check measurements and product formulas).',
+    'cuttingPlan.printError': 'Select an order to print',
+    'cuttingPlan.openMaterials': 'Materials order – same order',
+    'cuttingPlan.noCutsForWindow': 'No profile cuts for this measurement',
+
     // Common
     'common.add': 'Add',
     'common.edit': 'Edit',
     'common.delete': 'Delete',
     'common.save': 'Save',
     'common.cancel': 'Cancel',
+    'common.back': 'Back',
     'common.search': 'Search',
     'common.print': 'Print',
     'common.loading': 'Loading...',
@@ -333,6 +403,24 @@ const translations: Record<Language, Record<string, string>> = {
     'dashboard.customers': 'Customers',
     'dashboard.measurements': 'Measurements',
     'dashboard.quickActions': 'Quick Actions',
+    'dashboard.suiteSubtitle': 'Operations · Aluminum factory',
+    'dashboard.dataSnapshot': 'Data snapshot',
+    'dashboard.modules': 'System modules',
+    'dashboard.enterModule': 'Open module',
+    'dashboard.records': 'records',
+    'dashboard.recentOrders': 'Recent orders',
+    'dashboard.recentProducts': 'Latest products',
+    'dashboard.recentCustomers': 'Recent customers',
+    'dashboard.openCustomers': 'Customers',
+    'dashboard.openOrders': 'Orders',
+    'dashboard.openMaterials': 'Materials',
+    'dashboard.materialsHint': 'View materials',
+    'dashboard.colNumber': '#',
+    'dashboard.colName': 'Name',
+    'dashboard.colDate': 'Date',
+    'dashboard.colStatus': 'Status',
+    'dashboard.search': 'Search',
+    'dashboard.searchHint': 'Orders, customers, and products',
     'dashboard.useToolbar': 'Use the toolbar above to navigate to different sections of the application',
     
     // Materials
@@ -357,12 +445,26 @@ const translations: Record<Language, Record<string, string>> = {
     'materials.glass': 'Glass',
     'materials.allMaterials': 'All Materials',
     'materials.orderType': 'Order Type',
-    
+    'materials.selectCustomer': 'Select Customer',
+    'materials.selectCustomerPlaceholder': 'Tap to select customer',
+    'materials.selectCustomerFirst': 'Select customer first',
+    'materials.glassOrder': 'Glass Order',
+    'materials.materialsOrder': 'Materials Order',
+    'materials.width': 'Width',
+    'materials.height': 'Height',
+    'materials.quantity': 'Quantity',
+    'materials.profileNumber': 'Profile No.',
+    'materials.profileShape': 'Profile Shape',
+    'materials.profileName': 'Profile Name',
+    'materials.color': 'Color',
+    'materials.openCuttingPlan': 'Cutting plan – same order',
+
     // Search
     'search.title': 'Search',
     'search.subtitle': 'AI Assistant powered by ChatGPT',
     'search.placeholder': 'Ask me anything...',
-    'search.welcome': 'Hello! I\'m ChatGPT, your AI assistant. I can answer questions, help with coding, explain concepts, and much more. What would you like to know?',
+    'search.welcome':
+      "Hello! I'm an AI assistant (ChatGPT) with access to your product list in the system. Ask about prices, product numbers, categories, or comparisons — or general questions. What would you like to know?",
     
     // Orders
     'orders.title': 'Orders',
@@ -374,10 +476,20 @@ const translations: Record<Language, Record<string, string>> = {
     'orders.tryDifferent': 'Try a different search term',
     'orders.addCustomerFirst': 'Please add at least one customer first',
     'orders.tapToStart': 'Tap "Add Order" to get started',
-    
+    'orders.customerLabel': 'Customer *',
+    'orders.selectCustomer': 'Select Customer',
+    'orders.selectCustomerHint': 'Tap to choose customer',
+    'orders.searchCustomerPlaceholder': 'Search by name or phone...',
+    'orders.noCustomersYet': 'No customers yet',
+    'orders.addCustomersFirst': 'Add customers first',
+    'orders.noMatches': 'No matches',
+    'orders.tryDifferentSearch': 'Try a different search',
+
     // Products
     'products.title': 'Products',
     'products.addProduct': 'Add Product',
+    'products.hasCap': 'End cap',
+    'products.hasCapHint': 'Product uses a profile end cap',
     
     // Customers
     'customers.title': 'Customers',

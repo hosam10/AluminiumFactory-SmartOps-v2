@@ -1,3 +1,4 @@
+import { SheetModal } from '@/components/sheet-modal';
 import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -5,12 +6,13 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { DEFAULT_PROFILE_NUMBERS, DOOR_OPTIONS, getFormulaLabelsByCategory, KIP_OPTIONS, PROFILE_NUMBER_LABELS } from '@/constants/formula-labels';
 import { PRODUCT_CATEGORIES, WINDOW_SERIES, type ProductCategory } from '@/constants/product-categories';
 import { Colors, Typography } from '@/constants/theme';
-import { useData, type CustomFormula } from '@/contexts/data-context';
+import { useData, type CustomFormula, type Product } from '@/contexts/data-context';
+import { useAuth } from '@/contexts/auth-context';
 import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { validateFormula } from '@/utils/formula-evaluator';
 import React, { useRef, useState } from 'react';
-import { Alert, Dimensions, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Dimensions, Platform, ScrollView, Share, StyleSheet, Switch, TextInput, TouchableOpacity, View } from 'react-native';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
@@ -34,8 +36,10 @@ const getDefaultFormula = (label: string): string => {
 
 export default function ProductsScreen() {
   const colorScheme = useColorScheme();
-  const { t } = useLanguage();
-  const { products, addProduct, updateProduct, deleteProduct, isLoading: dataLoading, refreshData } = useData();
+  const { t, language } = useLanguage();
+  const { user } = useAuth();
+  const { products, addProduct, updateProduct, isLoading: dataLoading, refreshData } = useData();
+  const isStaff = (user?.role || '').toString().toLowerCase() === 'staff';
   const [modalVisible, setModalVisible] = useState(false);
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
   const [formData, setFormData] = useState({
@@ -43,8 +47,10 @@ export default function ProductsScreen() {
     productName: '',
     price: '',
     category: undefined as ProductCategory | undefined,
+    hasCap: false,
     customFormulas: [] as CustomFormula[],
   });
+  const [capToggleLoadingId, setCapToggleLoadingId] = useState<string | null>(null);
   const [formulaModalVisible, setFormulaModalVisible] = useState(false);
   const [editingFormula, setEditingFormula] = useState<CustomFormula | null>(null);
   const [selectedLabel, setSelectedLabel] = useState<string>('');
@@ -69,6 +75,7 @@ export default function ProductsScreen() {
       productName: '',
       price: '',
       category: undefined,
+      hasCap: false,
       customFormulas: [],
     });
     setEditingProduct(null);
@@ -89,39 +96,6 @@ export default function ProductsScreen() {
     setFormulaCursorPosition(0);
     setFormulaSelection(null);
     isProgrammaticInsertRef.current = false;
-  };
-
-  const openAddModal = () => {
-    resetForm();
-    setModalVisible(true);
-  };
-
-  // Quick shortcut: create "Permanent" product (category: קבוע)
-  const openAddPermanentModal = () => {
-    resetForm();
-    setFormData({
-      productNum: '',
-      productName: 'Permanent',
-      price: '',
-      category: 'קבוע',
-      customFormulas: [],
-    });
-    setModalVisible(true);
-  };
-
-  const openEditModal = (productId: string) => {
-    const product = products.find(p => p.id === productId);
-    if (product) {
-      setFormData({
-        productNum: product.productNum,
-        productName: product.productName,
-        price: product.price,
-        category: product.category,
-        customFormulas: product.customFormulas || [],
-      });
-      setEditingProduct(productId);
-      setModalVisible(true);
-    }
   };
 
   const openAddFormulaModal = (label?: string) => {
@@ -345,6 +319,20 @@ export default function ProductsScreen() {
     resetForm();
   };
 
+  const handleToggleHasCap = async (product: Product, value: boolean) => {
+    if (isStaff || capToggleLoadingId) return;
+    if (!!product.hasCap === value) return;
+    setCapToggleLoadingId(product.id);
+    try {
+      await updateProduct(product.id, { hasCap: value });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      Alert.alert(language === 'he' ? 'שגיאה' : 'Error', msg || (language === 'he' ? 'עדכון נכשל' : 'Update failed'));
+    } finally {
+      setCapToggleLoadingId(null);
+    }
+  };
+
   const handleSave = async () => {
     if (!formData.productNum.trim() || !formData.productName.trim() || !formData.price.trim()) {
       Alert.alert('Error', 'Please fill in all fields');
@@ -364,6 +352,7 @@ export default function ProductsScreen() {
           productName: formData.productName,
           price: formData.price,
           category: formData.category,
+          hasCap: formData.hasCap,
           customFormulas: formData.customFormulas,
         });
       } else {
@@ -373,9 +362,10 @@ export default function ProductsScreen() {
           productName: formData.productName,
           price: formData.price,
           category: formData.category,
+          hasCap: formData.hasCap,
           customFormulas: formData.customFormulas || [],
         };
-        await addProduct(newProduct);
+        await addProduct(newProduct as Product);
       }
       // Close modal first, then show success message
       closeModal();
@@ -390,43 +380,41 @@ export default function ProductsScreen() {
     }
   };
 
-  const handleDelete = (productId: string) => {
-    Alert.alert(
-      'Delete Product',
-      'Are you sure you want to delete this product?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            deleteProduct(productId);
-            Alert.alert('Success', 'Product deleted successfully');
-          },
-        },
-      ]
-    );
-  };
-
   const colors = Colors[colorScheme ?? 'light'];
   const [expandedProducts, setExpandedProducts] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  // Filter by window type (חלון): 1700, 7000, 7300, 7500, 2200, 2600, 9000, 9200, 9400, 7600
+  // First level: חלון / קיפ / דלת (category). When חלון: second level = window series.
+  const [categoryFilter, setCategoryFilter] = useState<'' | ProductCategory>('');
   const [typeFilter, setTypeFilter] = useState<string>('');
 
-  const PRODUCT_TYPE_FILTER_OPTIONS: { value: string; label: string }[] = [
+  const CATEGORY_FILTER_OPTIONS: { value: '' | ProductCategory; label: string }[] = [
     { value: '', label: 'הכל' },
-    ...WINDOW_SERIES.map((series) => ({ value: series, label: series })),
+    { value: 'חלון', label: 'חלון' },
+    { value: 'קייפ', label: 'קיפ' },
+    { value: 'דלת', label: 'דלת' },
   ];
 
-  // Filter by type then by search query. חלון כיס = 1700
+  const WINDOW_SERIES_FILTER_OPTIONS: { value: string; label: string }[] = [
+    { value: '', label: 'הכל' },
+    ...WINDOW_SERIES.map((series) => ({ value: series, label: series })),
+    { value: 'אחר', label: 'אחר' },
+  ];
+
+  // Filter: first by category (חלון/קיפ/דלת), then by window series when category=חלון, then by search
   const filteredProducts = products.filter((product) => {
-    if (typeFilter) {
+    if (categoryFilter) {
+      const cat = (product.category ?? '').trim();
+      if (cat !== categoryFilter) return false;
+    }
+    if (categoryFilter === 'חלון' && typeFilter) {
       const num = (product.productNum ?? '').toString().trim();
       const name = (product.productName ?? '').toString().trim();
-      let matchesType = name.startsWith(typeFilter) || num.startsWith(typeFilter);
-      if (typeFilter === '1700') {
-        matchesType = matchesType || name.includes('חלון כיס') || name.includes('כיס') || num.includes('כיס');
+      const isKis = name.includes('כיס') || num.includes('כיס');
+      let matchesType = false;
+      if (typeFilter === 'אחר') {
+        matchesType = isKis;
+      } else {
+        matchesType = (name.startsWith(typeFilter) || num.startsWith(typeFilter)) && !isKis;
       }
       if (!matchesType) return false;
     }
@@ -487,7 +475,14 @@ export default function ProductsScreen() {
   return (
     <ThemedView style={styles.container}>
       <ThemedView style={styles.header}>
-        <ThemedText type="title" style={styles.title}>Products</ThemedText>
+        <View>
+          <ThemedText type="title" style={styles.title}>{t('products.title')}</ThemedText>
+          {isStaff && (
+            <ThemedText style={[styles.staffHint, { color: colors.textSecondary }]}>
+              {language === 'he' ? 'מוצגים כל המוצרים במערכת' : 'Displaying all products in the system'}
+            </ThemedText>
+          )}
+        </View>
       </ThemedView>
 
       <DashboardToolbar />
@@ -524,24 +519,50 @@ export default function ProductsScreen() {
       </ThemedView>
 
       <View style={[styles.typeFilterRow, { borderBottomColor: colors.border || colors.icon + '30' }]}>
-        {PRODUCT_TYPE_FILTER_OPTIONS.map((opt) => (
+        {CATEGORY_FILTER_OPTIONS.map((opt) => (
           <TouchableOpacity
             key={opt.value || 'all'}
             style={[
               styles.typeFilterBtn,
               {
-                backgroundColor: typeFilter === opt.value ? (colors.tint || '#2563eb') : (colors.backgroundElevated || colors.background),
-                borderColor: typeFilter === opt.value ? (colors.tint || '#2563eb') : (colors.border || colors.icon + '40'),
+                backgroundColor: categoryFilter === opt.value ? (colors.tint || '#2563eb') : (colors.backgroundElevated || colors.background),
+                borderColor: categoryFilter === opt.value ? (colors.tint || '#2563eb') : (colors.border || colors.icon + '40'),
               },
             ]}
-            onPress={() => setTypeFilter(opt.value)}
+            onPress={() => {
+              setCategoryFilter(opt.value);
+              if (opt.value !== 'חלון') setTypeFilter('');
+            }}
           >
-            <ThemedText style={[styles.typeFilterBtnText, { color: typeFilter === opt.value ? '#fff' : colors.text }]}>
+            <ThemedText style={[styles.typeFilterBtnText, { color: categoryFilter === opt.value ? '#fff' : colors.text }]}>
               {opt.label}
             </ThemedText>
           </TouchableOpacity>
         ))}
       </View>
+
+      {categoryFilter === 'חלון' && (
+        <View style={[styles.typeFilterRow, { borderBottomColor: colors.border || colors.icon + '30' }]}>
+          <ThemedText style={[styles.windowSeriesLabel, { color: colors.text }]}>סדרה: </ThemedText>
+          {WINDOW_SERIES_FILTER_OPTIONS.map((opt) => (
+            <TouchableOpacity
+              key={opt.value || 'all'}
+              style={[
+                styles.typeFilterBtn,
+                {
+                  backgroundColor: typeFilter === opt.value ? (colors.tint || '#2563eb') : (colors.backgroundElevated || colors.background),
+                  borderColor: typeFilter === opt.value ? (colors.tint || '#2563eb') : (colors.border || colors.icon + '40'),
+                },
+              ]}
+              onPress={() => setTypeFilter(opt.value)}
+            >
+              <ThemedText style={[styles.typeFilterBtnText, { color: typeFilter === opt.value ? '#fff' : colors.text }]}>
+                {opt.label}
+              </ThemedText>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
         {dataLoading ? (
@@ -567,9 +588,37 @@ export default function ProductsScreen() {
               style={[styles.productCard, { borderColor: colors.icon + '40' }]}
             >
               <ThemedView style={styles.productInfo}>
-                <ThemedView style={styles.productRow}>
-                  <ThemedText style={styles.label}>Name:</ThemedText>
-                  <ThemedText style={styles.value}>{product.productName}</ThemedText>
+                <ThemedView style={styles.productTitleRow}>
+                  <ThemedView style={styles.productTitleTextBlock}>
+                    <ThemedText style={styles.label}>Name:</ThemedText>
+                    <ThemedText style={styles.value}>{product.productName}</ThemedText>
+                  </ThemedView>
+                  <ThemedView style={styles.capToggleColumn}>
+                    <ThemedText
+                      style={[
+                        styles.capToggleLabel,
+                        { color: (colors as { textSecondary?: string }).textSecondary ?? colors.icon },
+                      ]}
+                    >
+                      {t('products.hasCap')}
+                    </ThemedText>
+                    {isStaff ? (
+                      <ThemedText style={styles.capToggleReadonly}>
+                        {product.hasCap ? (language === 'he' ? 'כן' : 'Yes') : language === 'he' ? 'לא' : 'No'}
+                      </ThemedText>
+                    ) : (
+                      <Switch
+                        value={!!product.hasCap}
+                        disabled={capToggleLoadingId === product.id || isLoading}
+                        onValueChange={(v) => handleToggleHasCap(product, v)}
+                        trackColor={{
+                          false: colors.icon + '44',
+                          true: (colors.tint || '#0a7ea4') + 'AA',
+                        }}
+                        thumbColor={colorScheme === 'dark' ? '#f0f0f0' : '#fff'}
+                      />
+                    )}
+                  </ThemedView>
                 </ThemedView>
                 <ThemedView style={styles.productRow}>
                   <ThemedText style={styles.label}>Price:</ThemedText>
@@ -624,51 +673,20 @@ export default function ProductsScreen() {
                       <ThemedText style={styles.formulaPreviewFormula}>{formula.formula}</ThemedText>
                     </ThemedView>
                   ))}
-                  <ThemedText style={styles.formulasPreviewHint}>
-                    Click &quot;Edit&quot; to modify formulas
-                  </ThemedText>
                 </ThemedView>
               )}
 
-              <ThemedView style={styles.actions}>
-                <TouchableOpacity
-                  style={[styles.actionButton, styles.editButton]}
-                  onPress={() => openEditModal(product.id)}
-                >
-                  <IconSymbol name="pencil" size={20} color="#fff" />
-                  <ThemedText style={styles.actionButtonText}>Edit</ThemedText>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.actionButton, styles.deleteButton]}
-                  onPress={() => handleDelete(product.id)}
-                >
-                  <IconSymbol name="trash" size={20} color="#fff" />
-                  <ThemedText style={styles.actionButtonText}>Delete</ThemedText>
-                </TouchableOpacity>
-              </ThemedView>
             </ThemedView>
           ))
         )}
       </ScrollView>
 
-      <Modal
+      <SheetModal
         visible={modalVisible}
-        animationType="fade"
-        transparent={true}
-        statusBarTranslucent
-        onRequestClose={closeModal}
+        onClose={closeModal}
+        title={editingProduct ? 'Edit Product' : 'Add Product'}
+        size="large"
       >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.modalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">
-                {editingProduct ? 'Edit Product' : 'Add Product'}
-              </ThemedText>
-              <TouchableOpacity onPress={closeModal}>
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-
             <ScrollView 
               style={styles.modalScrollView}
               contentContainerStyle={styles.modalScrollContent}
@@ -720,6 +738,32 @@ export default function ProductsScreen() {
                   onChangeText={(text) => setFormData({ ...formData, price: text })}
                   keyboardType="decimal-pad"
                 />
+              </ThemedView>
+
+              <ThemedView style={styles.inputGroup}>
+                <ThemedView style={styles.switchRow}>
+                  <ThemedView style={styles.switchRowLabels}>
+                    <ThemedText style={styles.inputLabel}>{t('products.hasCap')}</ThemedText>
+                    <ThemedText
+                      style={[
+                        styles.inputHint,
+                        { color: (colors as { textSecondary?: string }).textSecondary ?? colors.icon },
+                      ]}
+                    >
+                      {t('products.hasCapHint')}
+                    </ThemedText>
+                  </ThemedView>
+                  <Switch
+                    value={formData.hasCap}
+                    disabled={isStaff}
+                    onValueChange={(v) => setFormData({ ...formData, hasCap: v })}
+                    trackColor={{
+                      false: colors.icon + '44',
+                      true: (colors.tint || '#0a7ea4') + 'AA',
+                    }}
+                    thumbColor={colorScheme === 'dark' ? '#f0f0f0' : '#fff'}
+                  />
+                </ThemedView>
               </ThemedView>
 
               <ThemedView style={styles.inputGroup}>
@@ -953,37 +997,25 @@ export default function ProductsScreen() {
                 </ThemedView>
               </ThemedView>
             </ScrollView>
-          </ThemedView>
-        </ThemedView>
-      </Modal>
+      </SheetModal>
 
       {/* Formula Modal */}
-      <Modal
+      <SheetModal
         visible={formulaModalVisible}
-        animationType="fade"
-        transparent={true}
-        statusBarTranslucent
-        onRequestClose={() => {
+        onClose={() => {
           setFormulaModalVisible(false);
           resetFormulaForm();
         }}
+        title={editingFormula ? 'Edit Formula' : 'Add Formula'}
+        size="large"
       >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.modalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">
-                {editingFormula ? 'Edit Formula' : 'Add Formula'}
-              </ThemedText>
-              <TouchableOpacity
-                onPress={() => {
-                  setFormulaModalVisible(false);
-                  resetFormulaForm();
-                }}
-              >
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-
+        <ScrollView
+          style={styles.modalScrollView}
+          contentContainerStyle={styles.modalScrollContent}
+          showsVerticalScrollIndicator
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+        >
             <ThemedView style={styles.form}>
               <ThemedView style={styles.inputGroup}>
                 <ThemedText style={styles.inputLabel}>Measurement Type</ThemedText>
@@ -1574,7 +1606,6 @@ export default function ProductsScreen() {
                 </ThemedText>
                 </ThemedView>
               )}
-            </ThemedView>
 
             <ThemedView style={styles.modalActions}>
                 <TouchableOpacity
@@ -1599,9 +1630,9 @@ export default function ProductsScreen() {
                   </ThemedText>
                 </TouchableOpacity>
             </ThemedView>
-          </ThemedView>
-        </ThemedView>
-      </Modal>
+            </ThemedView>
+        </ScrollView>
+      </SheetModal>
     </ThemedView>
   );
 }
@@ -1610,6 +1641,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  staffHint: { fontSize: 14, marginTop: 2, opacity: 0.9 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1731,6 +1763,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  windowSeriesLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    alignSelf: 'center',
+    marginRight: 4,
+  },
   scrollView: {
     flex: 1,
   },
@@ -1794,6 +1832,49 @@ const styles = StyleSheet.create({
   },
   productInfo: {
     gap: 12,
+  },
+  productTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 4,
+  },
+  productTitleTextBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
+  capToggleColumn: {
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingTop: 2,
+    minWidth: 72,
+  },
+  capToggleLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  capToggleReadonly: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 4,
+  },
+  switchRowLabels: {
+    flex: 1,
+    paddingEnd: 8,
+  },
+  inputHint: {
+    fontSize: 12,
+    marginTop: 4,
+    lineHeight: 16,
   },
   productRow: {
     flexDirection: 'row',
@@ -1916,9 +1997,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     marginBottom: 2,
   },
-  formulaInputContainer: {
-    direction: 'ltr' as any,
-  },
+  formulaInputContainer: {},
   formulaInput: {
     textAlign: 'left',
     writingDirection: 'ltr' as any,
@@ -2062,11 +2141,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     opacity: 0.6,
     marginTop: 4,
-    fontStyle: 'italic',
-  },
-  inputHint: {
-    fontSize: 12,
-    opacity: 0.7,
     fontStyle: 'italic',
   },
   formulaCountText: {

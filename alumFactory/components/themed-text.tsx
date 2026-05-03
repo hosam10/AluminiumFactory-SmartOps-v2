@@ -43,51 +43,38 @@ export function ThemedText({
 
 const styles = StyleSheet.create({
   default: {
-    fontFamily: Typography.fontFamily,
-    fontSize: Typography.body.fontSize,
-    lineHeight: Typography.body.lineHeight,
-    fontWeight: Typography.body.fontWeight,
+    ...Typography.body,
   },
   defaultSemiBold: {
-    fontFamily: Typography.fontFamily,
     ...Typography.bodyStrong,
   },
   title: {
-    fontFamily: Typography.fontFamily,
     ...Typography.title,
   },
   subtitle: {
-    fontFamily: Typography.fontFamily,
     ...Typography.subtitle,
   },
   link: {
-    fontFamily: Typography.fontFamily,
-    fontSize: Typography.body.fontSize,
+    ...Typography.body,
     lineHeight: 30,
     fontWeight: '600',
   },
   display: {
-    fontFamily: Typography.fontFamily,
     ...Typography.display,
   },
   body: {
-    fontFamily: Typography.fontFamily,
     ...Typography.body,
   },
   bodyStrong: {
-    fontFamily: Typography.fontFamily,
     ...Typography.bodyStrong,
   },
   caption: {
-    fontFamily: Typography.fontFamily,
     ...Typography.caption,
   },
   captionStrong: {
-    fontFamily: Typography.fontFamily,
     ...Typography.captionStrong,
   },
   overline: {
-    fontFamily: Typography.fontFamily,
     ...Typography.overline,
   },
 });

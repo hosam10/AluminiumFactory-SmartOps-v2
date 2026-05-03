@@ -21,6 +21,11 @@ import { WebView } from 'react-native-webview';
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isMobile = SCREEN_WIDTH < 768;
 
+/** RN Web rejects `direction` on View; document.dir handles RTL in browser. */
+function viewDirection(dir: 'rtl' | 'ltr'): { direction: 'rtl' | 'ltr' } | Record<string, never> {
+  return Platform.OS === 'web' ? {} : { direction: dir };
+}
+
 // צורות חיתוך מהתיקייה assets/images/cutting – מיפוי תווית נוסחה → קובץ (no-spike / spike-both / spike-right-up)
 const CUTTING_SHAPE_BY_LABEL: Record<string, 'no-spike' | 'spike-both' | 'spike-left' | 'spike-right' | 'spike-right-up'> = {
   'מסילה עליונה': 'no-spike',
@@ -1625,7 +1630,7 @@ export default function MeasurementsScreen() {
     : customerFilteredMeasurements;
 
   return (
-    <ThemedView style={[styles.container, { direction: language === 'he' ? 'rtl' : 'ltr' }]}>
+    <ThemedView style={[styles.container, viewDirection(language === 'he' ? 'rtl' : 'ltr')]}>
       <ThemedView style={styles.header}>
         <ThemedText type="title" style={styles.title}>{t('measurements.title')}</ThemedText>
         <ThemedView style={styles.headerButtons}>
@@ -2120,7 +2125,7 @@ export default function MeasurementsScreen() {
         onRequestClose={closeModal}
       >
         <ThemedView style={[styles.advancedWindowModalOverlay, { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }]}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.addMeasurementModalContent, { direction: 'rtl' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.addMeasurementModalContent, viewDirection('rtl')]}>
             <View style={[styles.advancedWindowModalHeader, { backgroundColor: colors.tint + '22', borderBottomColor: colors.tint + '40', paddingVertical: 12, paddingHorizontal: 16 }]}>
               <ThemedText type="subtitle" style={[styles.advancedWindowModalTitle, { color: colors.tint }]}>
                 {editingMeasurement ? t('measurements.editMeasurement') : t('measurements.addMeasurementModal')}
@@ -2267,7 +2272,7 @@ export default function MeasurementsScreen() {
         onRequestClose={() => { setCustomerPickerVisible(false); setCustomerSearchQuery(''); }}
       >
         <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, { direction: language === 'he' ? 'rtl' : 'ltr' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, viewDirection(language === 'he' ? 'rtl' : 'ltr')]}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">{t('measurements.selectCustomerModal')}</ThemedText>
               <TouchableOpacity onPress={() => { setCustomerPickerVisible(false); setCustomerSearchQuery(''); }}>
@@ -2351,7 +2356,7 @@ export default function MeasurementsScreen() {
         onRequestClose={() => setOrderPickerVisible(false)}
       >
         <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, { direction: language === 'he' ? 'rtl' : 'ltr' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, viewDirection(language === 'he' ? 'rtl' : 'ltr')]}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">{t('measurements.selectOrderModal')}</ThemedText>
               <TouchableOpacity onPress={() => setOrderPickerVisible(false)}>
@@ -2593,7 +2598,7 @@ export default function MeasurementsScreen() {
       {/* Glass Type Picker Modal */}
       <Modal visible={glassPickerVisible} animationType="fade" transparent statusBarTranslucent onRequestClose={() => setGlassPickerVisible(false)}>
         <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, styles.pickerModalContentTall, { direction: 'rtl' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, styles.pickerModalContentTall, viewDirection('rtl')]}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">בחר סוג זכוכית</ThemedText>
               <TouchableOpacity onPress={() => setGlassPickerVisible(false)}>
@@ -2622,7 +2627,7 @@ export default function MeasurementsScreen() {
       {/* RAL Color Picker Modal */}
       <Modal visible={ralPickerVisible} animationType="fade" transparent statusBarTranslucent onRequestClose={() => setRalPickerVisible(false)}>
         <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, styles.pickerModalContentTall, { direction: 'rtl' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, styles.pickerModalContentTall, viewDirection('rtl')]}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">בחר צבע RAL</ThemedText>
               <TouchableOpacity onPress={() => setRalPickerVisible(false)}>
@@ -2667,7 +2672,7 @@ export default function MeasurementsScreen() {
         onRequestClose={cancelDelete}
       >
         <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, { direction: language === 'he' ? 'rtl' : 'ltr' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.pickerModalContent, viewDirection(language === 'he' ? 'rtl' : 'ltr')]}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">{t('measurements.deleteMeasurement')}</ThemedText>
               <TouchableOpacity onPress={cancelDelete}>
@@ -2744,7 +2749,7 @@ export default function MeasurementsScreen() {
         onRequestClose={() => setAdvancedWindowModalVisible(false)}
       >
         <View style={styles.advancedWindowModalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.advancedWindowModalContent, { direction: 'rtl' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.advancedWindowModalContent, viewDirection('rtl')]}>
             <View style={[styles.advancedWindowModalHeader, { backgroundColor: colors.tint + '22', borderBottomColor: colors.tint + '40' }]}>
               <ThemedText type="subtitle" style={[styles.advancedWindowModalTitle, { color: colors.tint }]}>{t('measurements.advancedAddWindow')}</ThemedText>
               <TouchableOpacity onPress={() => setAdvancedWindowModalVisible(false)} style={[styles.advancedWindowModalCloseBtn, { backgroundColor: colors.background }]}>
@@ -2864,7 +2869,7 @@ export default function MeasurementsScreen() {
         onRequestClose={() => { setPrintPreviewVisible(false); setPrintPreviewHtml(null); }}
       >
         <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.printPreviewModal, { direction: 'rtl' }]}>
+          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={[styles.printPreviewModal, viewDirection('rtl')]}>
             <ThemedView style={styles.modalHeader}>
               <ThemedText type="subtitle">תצוגת דוח – הדפסה</ThemedText>
               <TouchableOpacity onPress={() => { setPrintPreviewVisible(false); setPrintPreviewHtml(null); }}>

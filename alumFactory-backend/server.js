@@ -24,6 +24,7 @@ app.use('/api/customers', require('./routes/customers'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/measurements', require('./routes/measurements'));
 app.use('/api/measurement-types', require('./routes/measurement-types'));
+app.use('/api/admin', require('./routes/admin'));
 
 // Health check
 app.get('/api/health', async (req, res) => {

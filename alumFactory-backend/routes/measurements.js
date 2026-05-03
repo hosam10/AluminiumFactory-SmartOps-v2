@@ -8,6 +8,9 @@ const router = express.Router();
 // All routes require authentication
 router.use(protect);
 
+const userId = (req) => req.user?.id ?? req.user?.user_id;
+// כל חשבון (כולל סגל Staff) רואה ויוצר רק מדידות של הזמנות שלו (דרך created_by בהזמנה).
+
 // מחיר המוצר = מחיר למטר רבוע (₪/מ"ר). חישוב: מחיר × (רוחב×גובה במטר²). מידות במ"מ.
 const calculateMeasurementPrice = (productPrice, width, length) => {
   const price = parseFloat(productPrice);
@@ -22,21 +25,23 @@ const calculateMeasurementPrice = (productPrice, width, length) => {
 };
 
 // @route   GET /api/measurements
-// @desc    Get all measurements
+// @desc    Get all measurements (only for orders belonging to current user)
 // @access  Private
 router.get('/', async (req, res) => {
   try {
+    const uid = userId(req);
     const { orderId } = req.query;
     let query = `
       SELECT m.*, p.name as product_name, o.order_name, o.order_date
       FROM measurements m
       LEFT JOIN products p ON m.product_id = p.product_id
       LEFT JOIN orders o ON m.order_id = o.order_id
+      WHERE o.created_by = ?
     `;
-    const params = [];
+    const params = [uid];
 
     if (orderId) {
-      query += ' WHERE m.order_id = ?';
+      query += ' AND m.order_id = ?';
       params.push(orderId);
     }
 
@@ -81,17 +86,18 @@ router.get('/', async (req, res) => {
 });
 
 // @route   GET /api/measurements/:id
-// @desc    Get single measurement
+// @desc    Get single measurement (only if its order belongs to current user)
 // @access  Private
 router.get('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const [rows] = await pool.query(
       `SELECT m.*, p.name as product_name, o.order_name, o.order_date
        FROM measurements m
        LEFT JOIN products p ON m.product_id = p.product_id
        LEFT JOIN orders o ON m.order_id = o.order_id
-       WHERE m.measurement_id = ?`,
-      [req.params.id]
+       WHERE m.measurement_id = ? AND o.created_by = ?`,
+      [req.params.id, uid]
     );
     
     if (rows.length === 0) {
@@ -169,10 +175,12 @@ router.post('/', [
       imageBase64: imageBase64 ? `[base64 ${(imageBase64.length / 1024).toFixed(1)} KB]` : null,
     });
 
-    // Verify order exists
+    const uid = userId(req);
+
+    // Verify order exists and belongs to current user
     const [orderRows] = await pool.query(
-      'SELECT * FROM orders WHERE order_id = ?',
-      [orderId]
+      'SELECT * FROM orders WHERE order_id = ? AND created_by = ?',
+      [orderId, uid]
     );
 
     if (orderRows.length === 0) {
@@ -295,6 +303,7 @@ router.post('/', [
 // @access  Private
 router.put('/:id', async (req, res) => {
   try {
+    const uid = userId(req);
     const { productName, width, length, fixedLength, orderId, typeId, notes, taris_hazaza, taris, taris_type, glassType, ralColorCode, ralColorName, imageBase64 } = req.body;
     
     console.log(`PUT /measurements/${req.params.id} - Request body:`, {
@@ -309,10 +318,12 @@ router.put('/:id', async (req, res) => {
       taris_type,
     });
 
-    // Check if measurement exists
+    // Check if measurement exists and its order belongs to current user
     const [checkRows] = await pool.query(
-      'SELECT * FROM measurements WHERE measurement_id = ?',
-      [req.params.id]
+      `SELECT m.* FROM measurements m
+       INNER JOIN orders o ON m.order_id = o.order_id
+       WHERE m.measurement_id = ? AND o.created_by = ?`,
+      [req.params.id, uid]
     );
 
     if (checkRows.length === 0) {
@@ -324,6 +335,21 @@ router.put('/:id', async (req, res) => {
 
     const existingMeasurement = checkRows[0];
     const finalOrderId = orderId || existingMeasurement.order_id;
+
+    // If moving to another order, verify that order belongs to current user
+    if (orderId !== undefined && orderId !== existingMeasurement.order_id) {
+      const [orderRows] = await pool.query(
+        'SELECT order_id FROM orders WHERE order_id = ? AND created_by = ?',
+        [orderId, uid]
+      );
+      if (orderRows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Order not found',
+        });
+      }
+    }
+
     const finalProductName = productName || null;
     const finalWidth = width || existingMeasurement.width;
     const finalLength = length || existingMeasurement.length;
@@ -516,11 +542,14 @@ router.delete('/:id', async (req, res) => {
     console.log('ID type:', typeof req.params.id);
     
     const measurementId = req.params.id;
-    
-    // First check if measurement exists
+    const uid = userId(req);
+
+    // Check measurement exists and its order belongs to current user
     const [rows] = await pool.query(
-      'SELECT * FROM measurements WHERE measurement_id = ?',
-      [measurementId]
+      `SELECT m.* FROM measurements m
+       INNER JOIN orders o ON m.order_id = o.order_id
+       WHERE m.measurement_id = ? AND o.created_by = ?`,
+      [measurementId, uid]
     );
     
     console.log('Found measurements:', rows.length);

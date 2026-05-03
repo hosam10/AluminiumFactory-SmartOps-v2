@@ -32,7 +32,7 @@ function parseFormulaString(f) {
 router.use(protect);
 
 // @route   GET /api/products
-// @desc    Get all products
+// @desc    Get all products. Staff and Admin always see the full catalog (no filtering).
 // @access  Private
 router.get('/', async (req, res) => {
   try {
@@ -83,6 +83,7 @@ router.get('/', async (req, res) => {
         price: product.base_price.toString(),
         category: product.category_name || undefined,
         productType: product.category_id ? product.category_id.toString() : undefined,
+        hasCap: !!(product.has_cap === 1 || product.has_cap === true),
         customFormulas,
       };
     });
@@ -143,6 +144,7 @@ router.get('/:id', async (req, res) => {
         price: product.base_price.toString(),
         category: product.category_name || undefined,
         productType: product.category_id ? product.category_id.toString() : undefined,
+        hasCap: !!(product.has_cap === 1 || product.has_cap === true),
         customFormulas,
       },
     });
@@ -173,7 +175,8 @@ router.post('/', [
       });
     }
 
-    const { productNum, productName, price, category, customFormulas } = req.body;
+    const { productNum, productName, price, category, customFormulas, hasCap } = req.body;
+    const hasCapVal = hasCap === true || hasCap === 1 || hasCap === '1' ? 1 : 0;
 
     // Find or create category if provided
     let categoryId = null;
@@ -184,8 +187,8 @@ router.post('/', [
 
     // Insert product
     const [result] = await pool.query(
-      'INSERT INTO products (product_number, name, base_price, category_id) VALUES (?, ?, ?, ?)',
-      [productNum, productName, parseFloat(price), categoryId]
+      'INSERT INTO products (product_number, name, base_price, category_id, has_cap) VALUES (?, ?, ?, ?, ?)',
+      [productNum, productName, parseFloat(price), categoryId, hasCapVal]
     );
 
     const productId = result.insertId;
@@ -248,6 +251,7 @@ router.post('/', [
         productName: product.name,
         price: product.base_price.toString(),
         category: product.category_name || undefined,
+        hasCap: !!(product.has_cap === 1 || product.has_cap === true),
         customFormulas: formattedFormulas,
       },
     });
@@ -271,7 +275,7 @@ router.post('/', [
 // @access  Private
 router.put('/:id', async (req, res) => {
   try {
-    const { productNum, productName, price, category, customFormulas } = req.body;
+    const { productNum, productName, price, category, customFormulas, hasCap } = req.body;
 
     // Check if product exists
     const [checkRows] = await pool.query(
@@ -315,6 +319,10 @@ router.put('/:id', async (req, res) => {
     if (category !== undefined) {
       updates.push('category_id = ?');
       values.push(categoryId);
+    }
+    if (hasCap !== undefined) {
+      updates.push('has_cap = ?');
+      values.push(hasCap === true || hasCap === 1 || hasCap === '1' ? 1 : 0);
     }
 
     if (updates.length > 0) {
@@ -389,6 +397,7 @@ router.put('/:id', async (req, res) => {
         productName: product.name,
         price: product.base_price.toString(),
         category: product.category_name || undefined,
+        hasCap: !!(product.has_cap === 1 || product.has_cap === true),
         customFormulas: formattedFormulas,
       },
     });

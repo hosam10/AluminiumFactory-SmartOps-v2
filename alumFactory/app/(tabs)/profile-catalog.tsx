@@ -34,7 +34,7 @@ export default function ProfileCatalogScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const { language } = useLanguage();
-  const { catalog, getProfile, setProfile, removeProfile } = useProfileCatalog();
+  const { getProfile, setProfile } = useProfileCatalog();
   const [selectedSeries, setSelectedSeries] = React.useState<ProfileSeries>('1700');
 
   const profileNumbers = useMemo(

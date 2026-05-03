@@ -3,11 +3,14 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Colors } from '@/constants/theme';
+import { useData } from '@/contexts/data-context';
 import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useThemeColor } from '@/hooks/use-theme-color';
+import { buildProductCatalogContext } from '@/utils/build-product-catalog-context';
 import { callChatGPT } from '@/utils/chatgpt-api';
-import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -27,9 +30,27 @@ interface Message {
 }
 
 export default function SearchScreen() {
+  const router = useRouter();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const { t, language } = useLanguage();
+  const { products } = useData();
+  const isRtl = language === 'he';
+
+  const productCatalogContext = useMemo(
+    () => buildProductCatalogContext(products, language),
+    [products, language]
+  );
+
+  const handleBack = () => {
+    const r = router as { canGoBack?: () => boolean };
+    const can = typeof r.canGoBack === 'function' ? r.canGoBack() : false;
+    if (can) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/dashboard' as any);
+    }
+  };
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -69,12 +90,18 @@ export default function SearchScreen() {
       timestamp: new Date(),
     };
 
+    const conversationHistory = messages
+      .filter((m) => m.id !== '1' && (m.type === 'user' || m.type === 'assistant'))
+      .map((m) => ({ role: m.type, content: m.content }));
+
     setMessages((prev) => [...prev, userMessage]);
     setInputText('');
     setIsSearching(true);
 
-    // Use ChatGPT API only
-    const chatGPTResponse = await callChatGPT(query);
+    const chatGPTResponse = await callChatGPT(query, conversationHistory, {
+      productCatalogContext,
+      language: language === 'he' ? 'he' : 'en',
+    });
 
     const assistantMessage: Message = {
       id: (Date.now() + 1).toString(),
@@ -103,11 +130,21 @@ export default function SearchScreen() {
   return (
     <ThemedView style={styles.container}>
       <ThemedView style={styles.header}>
-        <ThemedText type="title" style={styles.title}>{t('search.title')}</ThemedText>
-        <ThemedView style={styles.headerRight}>
-          <ThemedText style={styles.subtitle}>{t('search.subtitle')}</ThemedText>
+        <View style={[styles.headerBar, isRtl ? { flexDirection: 'row-reverse' as const } : undefined]}>
+          <TouchableOpacity
+            onPress={handleBack}
+            style={[styles.backButton, { borderColor: colors.icon + '35', backgroundColor: colors.background }]}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+          >
+            <IconSymbol name={isRtl ? 'chevron.right' : 'chevron.left'} size={22} color={colors.tint} />
+            <ThemedText style={[styles.backLabel, { color: colors.text }]}>{t('common.back')}</ThemedText>
+          </TouchableOpacity>
           <LanguageSwitcher />
-        </ThemedView>
+        </View>
+        <ThemedText type="title" style={[styles.title, { color: colors.text }]}>{t('search.title')}</ThemedText>
+        <ThemedText style={[styles.subtitle, { color: colors.text }]}>{t('search.subtitle')}</ThemedText>
       </ThemedView>
 
       <KeyboardAvoidingView
@@ -208,21 +245,35 @@ const styles = StyleSheet.create({
   },
   header: {
     padding: 20,
-    paddingTop: 60,
+    paddingTop: 52,
     paddingBottom: 16,
   },
-  headerRight: {
+  headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
     gap: 12,
-    marginTop: 8,
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  backLabel: {
+    fontSize: 16,
+    fontWeight: '600',
   },
   title: {
-    marginBottom: 4,
+    marginBottom: 6,
   },
   subtitle: {
     fontSize: 14,
-    opacity: 0.7,
+    opacity: 0.72,
   },
   keyboardView: {
     flex: 1,

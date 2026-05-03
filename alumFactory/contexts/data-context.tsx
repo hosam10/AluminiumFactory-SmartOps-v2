@@ -54,6 +54,8 @@ export interface Product {
   price: string;
   category?: 'חלון' | 'קייפ' | 'דלת' | 'קבוע'; // Product category
   productType?: string; // Optional: can be determined from product name/number
+  /** כובע – כיסוי קצה / רכיב משלים לפרופיל */
+  hasCap?: boolean;
   customFormulas?: CustomFormula[]; // Custom calculation formulas
   categoryFields?: Record<string, any>; // Category-specific fields (measurements, options, etc.)
 }
@@ -85,7 +87,7 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
@@ -97,11 +99,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return msg.includes('Not authorized') || msg.includes('התחברות פגה') || msg.includes('התחבר מחדש');
   };
 
-  // Load products and customers from API on mount
+  const clearUserData = () => {
+    setCustomers([]);
+    setOrders([]);
+    setMeasurements([]);
+  };
+
+  // כשמשתנה המשתמש המחובר – לאפס נתונים ולטעון מחדש (כדי לא להציג פרטים של חשבון אחר)
   useEffect(() => {
-    refreshData();
+    const userId = user?.id ?? null;
+    clearUserData();
+    if (!userId) {
+      setIsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setIsLoading(true);
+    const load = async () => {
+      try {
+        await Promise.all([
+          loadProducts(),
+          loadCustomers(),
+          loadOrders(),
+          loadMeasurements(),
+        ]);
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Error refreshing data:', error);
+          if (isUnauthorized(error)) await logout();
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.id]);
 
   const refreshData = async () => {
     setIsLoading(true);
@@ -142,6 +176,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                   productName: p.productName,
                   price: p.price,
                   category: p.category,
+                  hasCap: !!(p as { hasCap?: boolean }).hasCap,
                   customFormulas: cleanedFormulas,
                 });
                 console.log(`Successfully cleaned product ${p.id}`);
@@ -156,6 +191,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               productName: p.productName,
               price: p.price,
               category: p.category,
+              hasCap: !!(p as { hasCap?: boolean }).hasCap,
               customFormulas: cleanedFormulas,
             };
           })
@@ -181,6 +217,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                     productName: p.productName,
                     price: p.price,
                     category: p.category,
+                    hasCap: !!(p as { hasCap?: boolean }).hasCap,
                     customFormulas: cleanedFormulas,
                   });
                   console.log(`Successfully cleaned product ${p.id}`);
@@ -195,6 +232,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 productName: p.productName,
                 price: p.price,
                 category: p.category,
+                hasCap: !!(p as { hasCap?: boolean }).hasCap,
                 customFormulas: cleanedFormulas,
               };
             })
@@ -750,6 +788,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         productName: product.productName,
         price: product.price,
         category: product.category,
+        hasCap: !!product.hasCap,
         customFormulas: product.customFormulas || [],
       });
       
@@ -760,6 +799,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           productName: response.data.productName,
           price: response.data.price,
           category: response.data.category,
+          hasCap: !!response.data.hasCap,
           customFormulas: response.data.customFormulas || [],
         };
         setProducts([...products, newProduct]);
@@ -774,12 +814,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const updateProduct = async (id: string, product: Partial<Product>) => {
     try {
+      const existing = products.find((p) => p.id === id);
+      const merged: Product = {
+        id,
+        productNum: product.productNum ?? existing?.productNum ?? '',
+        productName: product.productName ?? existing?.productName ?? '',
+        price: product.price ?? existing?.price ?? '',
+        category: product.category !== undefined ? product.category : existing?.category,
+        hasCap: product.hasCap !== undefined ? product.hasCap : existing?.hasCap ?? false,
+        customFormulas: product.customFormulas !== undefined ? product.customFormulas : existing?.customFormulas ?? [],
+      };
       const response = await productsAPI.update(id, {
-        productNum: product.productNum,
-        productName: product.productName,
-        price: product.price,
-        category: product.category,
-        customFormulas: product.customFormulas,
+        productNum: merged.productNum,
+        productName: merged.productName,
+        price: merged.price,
+        category: merged.category,
+        hasCap: !!merged.hasCap,
+        customFormulas: merged.customFormulas,
       });
       
       if (response?.success && response?.data) {
@@ -789,6 +840,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           productName: response.data.productName,
           price: response.data.price,
           category: response.data.category,
+          hasCap: !!response.data.hasCap,
           customFormulas: response.data.customFormulas || [],
         };
         setProducts(products.map(p => p.id === id ? updatedProduct : p));

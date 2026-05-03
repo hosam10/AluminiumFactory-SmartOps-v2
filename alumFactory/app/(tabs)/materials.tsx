@@ -1,3 +1,4 @@
+import { SheetModal, sheetLineBorder, sheetModalStyles as sm, useSheetModalMetrics } from '@/components/sheet-modal';
 import { DashboardToolbar } from '@/components/dashboard-toolbar';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { ThemedText } from '@/components/themed-text';
@@ -7,30 +8,51 @@ import { Colors } from '@/constants/theme';
 import { useData } from '@/contexts/data-context';
 import { useLanguage } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useRouter } from 'expo-router';
-import { evaluateFormula } from '@/utils/formula-evaluator';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { mergeGlazingDefaultsForGlassOrder } from '@/utils/glazing-defaults';
+import { paramFirst, pushOrderTab } from '@/utils/route-params';
+import {
+  getGlassItemsFromMeasurement,
+  getOrderCalculatedValues,
+  isGlassLabel,
+} from '@/utils/order-calculations';
+import { useProfileCatalog } from '@/1700/profile-catalog';
 import React, { useMemo, useState } from 'react';
-import { Alert, Dimensions, Modal, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { Alert, Image, Platform, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const isMobile = SCREEN_WIDTH < 768;
+const ROD_LENGTH_MM = 6000; // אורך מוט סטנדרטי 6m
 
-interface MaterialItem {
-  type: string;
-  quantity: number; // in meters
-  quantityInMt: number; // in מ"ט (1 מ"ט = 6 meters)
+/** קוד צבע + שם (לטבלת הזמנת חומרים) */
+function formatProfileColorLabel(
+  m: { ralColorCode?: string | null; ralColorName?: string | null },
+  language: string
+): string {
+  const code = (m.ralColorCode ?? '').trim();
+  const name = (m.ralColorName ?? '').trim();
+  if (code && name) {
+    if (code === name) return code;
+    return `${code} – ${name}`;
+  }
+  if (code) return code;
+  if (name) return name;
+  return language === 'he' ? 'ללא צבע' : 'No color';
 }
 
 export default function MaterialsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ customerId?: string | string[]; orderId?: string | string[] }>();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const { orders, measurements, products, getOrderById, getCustomerById, isLoading } = useData();
+  const { customers, orders, measurements, products, getOrderById, getCustomerById } = useData();
+  const { getProfile } = useProfileCatalog();
   const { t, language } = useLanguage();
-  const [selectedOrderId, setSelectedOrderId] = useState<string>('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(() => paramFirst(params.customerId));
+  const [selectedOrderId, setSelectedOrderId] = useState<string>(() => paramFirst(params.orderId));
+  const [customerPickerVisible, setCustomerPickerVisible] = useState(false);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [orderPickerVisible, setOrderPickerVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [materialViewMode, setMaterialViewMode] = useState<'glass' | 'all'>('all');
+  const [materialViewMode, setMaterialViewMode] = useState<'glass' | 'all'>('glass');
 
   // Set RTL for Hebrew
   React.useEffect(() => {
@@ -40,262 +62,120 @@ export default function MaterialsScreen() {
     }
   }, [language]);
 
-  // Convert meters to מ"ט (1 מ"ט = 6 meters)
-  const metersToMt = (meters: number): number => {
-    return meters / 6;
-  };
+  React.useEffect(() => {
+    const cid = paramFirst(params.customerId);
+    const oid = paramFirst(params.orderId);
+    if (cid) setSelectedCustomerId(cid);
+    if (oid) setSelectedOrderId(oid);
+  }, [params.customerId, params.orderId]);
 
-  // Calculate materials for selected order
-  const allMaterials = useMemo(() => {
+  // הזמנות של הלקוח שנבחר
+  const ordersByCustomer = useMemo(() => {
+    if (!selectedCustomerId) return [];
+    return orders.filter((o) => o.customerId === selectedCustomerId);
+  }, [orders, selectedCustomerId]);
+
+  // טבלת זכוכית: סוג זכוכית, רוחב, גובה, כמות – מציג המידות כמו שהן בלי סכום
+  const glassTableData = useMemo(() => {
     if (!selectedOrderId) return [];
-
-    const orderMeasurements = measurements.filter(m => m.orderId === selectedOrderId);
-    const materialsMap: Record<string, number> = {};
-
-    orderMeasurements.forEach(measurement => {
-      const product = products.find(p => p.productName === measurement.productName);
+    const orderMeasurements = measurements.filter((m) => m.orderId === selectedOrderId);
+    const rows: { widthMm: number; heightMm: number; quantity: number; glassType: string }[] = [];
+    orderMeasurements.forEach((m) => {
+      const product = products.find((p) => p.productName === m.productName);
       if (!product) return;
-
-      const width = parseFloat(measurement.width) || 0;
-      const length = parseFloat(measurement.length) || 0;
-
-      if (width <= 0 || length <= 0) return;
-
-      // Convert mm to meters
-      const widthMeters = width / 1000;
-      const lengthMeters = length / 1000;
-
-      // Calculate perimeter (for profiles/frames) - this is the total length needed
-      const perimeterMeters = (widthMeters + lengthMeters) * 2;
-
-      // Calculate area (for glass/sheets) - in square meters
-      const areaMeters = widthMeters * lengthMeters;
-
-      // Add materials based on product category and type
-      if (product.category === 'חלון' || product.category === 'דלת') {
-        // Main profile - use perimeter
-        materialsMap['פרופיל ראשי'] = (materialsMap['פרופיל ראשי'] || 0) + perimeterMeters;
-        
-        // Glass - calculate using formulas if available, otherwise use simple area
-        let glassArea = areaMeters; // Default to simple area calculation
-        
-        if (product.customFormulas && product.customFormulas.length > 0) {
-          // Look for glass-related formulas
-          const glassWidthFormula = product.customFormulas.find(f => 
-            f.label && (f.label.includes('זכוכית רוחב') || f.label.includes('glasWidth') || f.label.toLowerCase().includes('glass width'))
-          );
-          const glassLengthFormula = product.customFormulas.find(f => 
-            f.label && (f.label.includes('זכוכית אורך') || f.label.includes('glasLength') || f.label.toLowerCase().includes('glass length'))
-          );
-
-          // Calculate glass dimensions using formulas if available
-          let glassWidth = width;
-          let glassLength = length;
-          
-          if (glassWidthFormula && glassWidthFormula.formula) {
-            try {
-              const result = evaluateFormula(glassWidthFormula.formula, length, width);
-              if (typeof result === 'number' && !isNaN(result) && isFinite(result) && result > 0) {
-                glassWidth = result;
-              }
-            } catch (error) {
-              // Use default if formula fails
-            }
-          }
-
-          if (glassLengthFormula && glassLengthFormula.formula) {
-            try {
-              const result = evaluateFormula(glassLengthFormula.formula, length, width);
-              if (typeof result === 'number' && !isNaN(result) && isFinite(result) && result > 0) {
-                glassLength = result;
-              }
-            } catch (error) {
-              // Use default if formula fails
-            }
-          }
-
-          // Calculate glass area from calculated dimensions
-          glassArea = (glassWidth / 1000) * (glassLength / 1000);
-        }
-        
-        materialsMap['זכוכית'] = (materialsMap['זכוכית'] || 0) + glassArea;
-      } else if (product.category === 'קייפ') {
-        // For קייפ, use length
-        materialsMap['פרופיל קייפ'] = (materialsMap['פרופיל קייפ'] || 0) + lengthMeters;
-      } else {
-        // Default: use perimeter for profiles
-        materialsMap['פרופילים'] = (materialsMap['פרופילים'] || 0) + perimeterMeters;
-      }
-
-      // Add specific materials based on product name/number
-      const productNameLower = measurement.productName.toLowerCase();
-      const productNumLower = (product.productNum || '').toLowerCase();
-
-      if (productNameLower.includes('7000') || productNumLower.includes('7000')) {
-        materialsMap['פרופיל 7000'] = (materialsMap['פרופיל 7000'] || 0) + perimeterMeters;
-      }
-      if (productNameLower.includes('1700') || productNumLower.includes('1700')) {
-        materialsMap['פרופיל 1700'] = (materialsMap['פרופיל 1700'] || 0) + perimeterMeters;
-      }
-      if (productNameLower.includes('7300') || productNumLower.includes('7300')) {
-        materialsMap['פרופיל 7300'] = (materialsMap['פרופיל 7300'] || 0) + perimeterMeters;
-      }
-      if (productNameLower.includes('2000') || productNumLower.includes('2000')) {
-        materialsMap['פרופיל 2000'] = (materialsMap['פרופיל 2000'] || 0) + perimeterMeters;
-      }
-
-      // Note: Glass is already calculated above for windows and doors, so we don't need to add it again here
-
-      // Calculate materials from custom formulas
-      if (product.customFormulas && product.customFormulas.length > 0) {
-        product.customFormulas.forEach(formula => {
-          if (!formula.label || !formula.formula) return;
-          
-          const formulaStr = formula.formula.trim();
-          // Skip empty formulas, 'yes'/'no' values, and special cases
-          if (!formulaStr || formulaStr === 'no' || formulaStr === 'yes') return;
-          if (formula.label === 'תריס הזזה' || formula.label === 'תריס' || formula.label === 'סוג תריס') return;
-          
-          try {
-            // Evaluate formula and convert from mm to meters
-            const result = evaluateFormula(formulaStr, length, width);
-            if (typeof result === 'number' && !isNaN(result) && isFinite(result) && result > 0) {
-              // Convert mm to meters for length-based materials
-              const resultInMeters = result / 1000;
-              materialsMap[formula.label] = (materialsMap[formula.label] || 0) + resultInMeters;
-            }
-          } catch (error) {
-            // Skip invalid formulas
-            console.warn('Failed to evaluate formula:', formula.label, error);
-          }
-        });
-      }
+      // כמו ב-PDF במדידות: נוסחאות זיגוג ברירת מחדל עם כמות 2/3/4 כשאין ב-API
+      const productForGlass = mergeGlazingDefaultsForGlassOrder(product, m.productName) ?? product;
+      const glassType = (m.glassType ?? '').trim() || (language === 'he' ? '—' : '—');
+      const items = getGlassItemsFromMeasurement(m, productForGlass);
+      items.forEach((item) => rows.push({ ...item, glassType }));
     });
+    return rows;
+  }, [selectedOrderId, measurements, products, language]);
 
-    // Convert to array and calculate מ"ט
-    return Object.entries(materialsMap)
-      .map(([type, quantity]) => ({
-        type,
-        quantity, // in meters
-        quantityInMt: metersToMt(quantity), // in מ"ט
-      }))
-      .sort((a, b) => a.type.localeCompare(b.type));
-  }, [selectedOrderId, measurements, products]);
-
-  // Calculate individual glass measurements for glass view using formulas from products
-  const glassMeasurements = useMemo(() => {
+  // טבלת חומרים (פרופילים): ממוזג לפי מס׳ פרופיל – כמות מצטברת לכל פרופיל
+  const materialsTableData = useMemo(() => {
     if (!selectedOrderId) return [];
-
-    const orderMeasurements = measurements.filter(m => m.orderId === selectedOrderId);
-    const glassItems: Array<{
-      id: string;
-      productName: string;
-      width: number;
-      length: number;
-      widthMm: number;
-      lengthMm: number;
-      glassWidth: number;
-      glassLength: number;
-      areaMeters: number;
-      areaMt: number;
-    }> = [];
-
-    orderMeasurements.forEach(measurement => {
-      const product = products.find(p => p.productName === measurement.productName);
-      if (!product) return;
-
-      // Only include windows and doors (products that have glass)
-      if (product.category !== 'חלון' && product.category !== 'דלת') return;
-
-      const width = parseFloat(measurement.width) || 0;
-      const length = parseFloat(measurement.length) || 0;
-
-      if (width <= 0 || length <= 0) return;
-
-      // Try to find glass formulas from customFormulas
-      let glassWidth = width;
-      let glassLength = length;
-
-      if (product.customFormulas && product.customFormulas.length > 0) {
-        // Look for glass-related formulas
-        const glassWidthFormula = product.customFormulas.find(f => 
-          f.label && (f.label.includes('זכוכית רוחב') || f.label.includes('glasWidth') || f.label.toLowerCase().includes('glass width'))
-        );
-        const glassLengthFormula = product.customFormulas.find(f => 
-          f.label && (f.label.includes('זכוכית אורך') || f.label.includes('glasLength') || f.label.toLowerCase().includes('glass length'))
-        );
-
-        // Calculate glass dimensions using formulas if available
-        if (glassWidthFormula && glassWidthFormula.formula) {
-          try {
-            const result = evaluateFormula(glassWidthFormula.formula, length, width);
-            if (typeof result === 'number' && !isNaN(result) && isFinite(result) && result > 0) {
-              glassWidth = result;
-            }
-          } catch (error) {
-            console.warn('Failed to evaluate glass width formula:', error);
-          }
-        }
-
-        if (glassLengthFormula && glassLengthFormula.formula) {
-          try {
-            const result = evaluateFormula(glassLengthFormula.formula, length, width);
-            if (typeof result === 'number' && !isNaN(result) && isFinite(result) && result > 0) {
-              glassLength = result;
-            }
-          } catch (error) {
-            console.warn('Failed to evaluate glass length formula:', error);
-          }
-        }
-      }
-
-      // Convert mm to meters for area calculation
-      const glassWidthMeters = glassWidth / 1000;
-      const glassLengthMeters = glassLength / 1000;
-
-      // Calculate area (for glass/sheets) - in square meters
-      const areaMeters = glassWidthMeters * glassLengthMeters;
-
-      glassItems.push({
-        id: measurement.id,
-        productName: measurement.productName,
-        width: width / 1000, // Original width in meters (for display)
-        length: length / 1000, // Original length in meters (for display)
-        widthMm: width, // Original width in mm
-        lengthMm: length, // Original length in mm
-        glassWidth: glassWidth, // Calculated glass width in mm
-        glassLength: glassLength, // Calculated glass length in mm
-        areaMeters: areaMeters,
-        areaMt: metersToMt(areaMeters),
+    const orderMeasurements = measurements.filter((m) => m.orderId === selectedOrderId);
+    const byKey = new Map<string, { totalLengthMm: number; label: string; color: string }>(); // key = "profileNumber|label|color"
+    orderMeasurements.forEach((m) => {
+      const product = products.find((p) => p.productName === m.productName);
+      if (!product?.customFormulas?.length) return;
+      const color = formatProfileColorLabel(m, language);
+      const { values, quantities } = getOrderCalculatedValues(m, product);
+      product.customFormulas.forEach((f) => {
+        if (!f.label || !f.profileNumber || isGlassLabel(f.label)) return;
+        const val = values[f.label];
+        const qty = quantities[f.label] ?? 1;
+        if (val == null || !Number.isFinite(val) || val <= 0) return;
+        const lengthMm = val * qty;
+        const key = `${f.profileNumber}|${f.label}|${color}`;
+        const prev = byKey.get(key);
+        byKey.set(key, {
+          totalLengthMm: (prev?.totalLengthMm ?? 0) + lengthMm,
+          label: f.label,
+          color,
+        });
       });
     });
+    // מיזוג לפי מס׳ פרופיל בלבד – סכום כמות וצבעים (אם כמה: "מעורב")
+    const byProfile = new Map<string, { totalLengthMm: number; profileName: string; colors: Set<string> }>();
+    byKey.forEach((v, key) => {
+      const [profileNumber] = key.split('|');
+      const prev = byProfile.get(profileNumber);
+      if (!prev) {
+        byProfile.set(profileNumber, {
+          totalLengthMm: v.totalLengthMm,
+          profileName: v.label,
+          colors: new Set([v.color]),
+        });
+      } else {
+        prev.totalLengthMm += v.totalLengthMm;
+        prev.colors.add(v.color);
+      }
+    });
+    return Array.from(byProfile.entries())
+      .map(([profileNumber, { totalLengthMm, profileName, colors }]) => {
+        const quantity = totalLengthMm / ROD_LENGTH_MM;
+        const colorList = Array.from(colors);
+        const color = colorList.length > 1 ? (language === 'he' ? 'מעורב' : 'Mixed') : colorList[0] || (language === 'he' ? 'ללא צבע' : 'No color');
+        return { profileNumber, profileShape: profileName, profileName, color, quantity };
+      })
+      .sort((a, b) => a.profileNumber.localeCompare(b.profileNumber));
+  }, [selectedOrderId, measurements, products, language]);
 
-    return glassItems;
-  }, [selectedOrderId, measurements, products]);
-
-  // Filter materials based on view mode
-  const materials = useMemo(() => {
-    if (materialViewMode === 'glass') {
-      return allMaterials.filter(m => m.type === 'זכוכית');
-    }
-    return allMaterials;
-  }, [allMaterials, materialViewMode]);
-
-  // Filter orders based on search
-  const filteredOrders = orders.filter((order) => {
-    const customer = getCustomerById(order.customerId);
-    const query = searchQuery.toLowerCase();
-    return (
-      order.orderName.toLowerCase().includes(query) ||
-      order.date.toLowerCase().includes(query) ||
-      (customer && customer.name.toLowerCase().includes(query))
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearchQuery.toLowerCase().trim();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.phone && c.phone.includes(q)) ||
+        (c.address && c.address.toLowerCase().includes(q))
     );
-  });
+  }, [customers, customerSearchQuery]);
+
+  const filteredOrdersForPicker = useMemo(() => {
+    const list = selectedCustomerId ? ordersByCustomer : [];
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return list;
+    return list.filter((order) => {
+      const customer = getCustomerById(order.customerId);
+      return (
+        order.orderName.toLowerCase().includes(q) ||
+        order.date.toLowerCase().includes(q) ||
+        (customer && customer.name.toLowerCase().includes(q))
+      );
+    });
+  }, [selectedCustomerId, ordersByCustomer, searchQuery, getCustomerById]);
 
   const selectedOrder = selectedOrderId ? getOrderById(selectedOrderId) : null;
-  const selectedCustomer = selectedOrder ? getCustomerById(selectedOrder.customerId) : null;
+  const selectedCustomer = selectedCustomerId
+    ? getCustomerById(selectedCustomerId)
+    : selectedOrder
+      ? getCustomerById(selectedOrder.customerId)
+      : null;
 
-  // Print function
+  // Print function – PDF/הדפסה כטבלה
   const handlePrint = async () => {
     if (!selectedOrder) {
       Alert.alert(language === 'he' ? 'שגיאה' : 'Error', t('materials.printError'));
@@ -304,108 +184,169 @@ export default function MaterialsScreen() {
 
     try {
       const isHebrew = language === 'he';
-      let content = isHebrew ? 'הזמנת חומרים\n' : 'Materials Order\n';
-      content += '='.repeat(50) + '\n\n';
-      content += `${isHebrew ? 'הזמנה' : 'Order'}: ${selectedOrder.orderName}\n`;
-      content += `${isHebrew ? 'תאריך' : 'Date'}: ${selectedOrder.date}\n`;
-      if (selectedCustomer) {
-        content += `${isHebrew ? 'לקוח' : 'Customer'}: ${selectedCustomer.name}\n`;
-        content += `${isHebrew ? 'טלפון' : 'Phone'}: ${selectedCustomer.phone}\n`;
-        content += `${isHebrew ? 'כתובת' : 'Address'}: ${selectedCustomer.address}\n`;
-      }
-      content += `\n${isHebrew ? 'נוצר' : 'Created'}: ${new Date().toLocaleString(isHebrew ? 'he-IL' : 'en-US')}\n`;
-      content += '\n' + '='.repeat(50) + '\n\n';
-      const viewModeLabel = materialViewMode === 'glass' 
-        ? (isHebrew ? 'רשימת זכוכית:\n' : 'Glass List:\n')
-        : (isHebrew ? 'רשימת חומרים:\n' : 'Materials List:\n');
-      content += viewModeLabel;
-      content += '-'.repeat(50) + '\n\n';
+      const createdAt = new Date().toLocaleString(isHebrew ? 'he-IL' : 'en-US');
+
+      let tableRows = '';
+      let tableHeader = '';
+      let totalRow = '';
+      let emptyMsg = '';
 
       if (materialViewMode === 'glass') {
-        // Glass view - show individual measurements
-        if (glassMeasurements.length === 0) {
-          content += isHebrew ? 'אין מדידות זכוכית להזמנה זו.\n' : 'No glass measurements for this order.\n';
+        if (glassTableData.length === 0) {
+          emptyMsg = isHebrew ? 'אין פריטי זכוכית להזמנה זו.' : 'No glass items for this order.';
         } else {
-          content += isHebrew 
-            ? '#\t\tמוצר\t\tרוחב זכוכית (מ"מ)\t\tאורך זכוכית (מ"מ)\t\tשטח (מ"ר)\t\tמ"ט\n'
-            : '#\t\tProduct\t\tGlass Width (mm)\t\tGlass Length (mm)\t\tArea (m²)\t\tמ"ט\n';
-          content += '-'.repeat(80) + '\n';
-          
-          glassMeasurements.forEach((item, index) => {
-            const mtValue = item.areaMt % 1 === 0 
-              ? item.areaMt.toString() 
-              : item.areaMt.toFixed(1);
-            content += `${index + 1}\t\t${item.productName}\t\t${item.glassWidth.toFixed(1)}\t\t${item.glassLength.toFixed(1)}\t\t${item.areaMeters.toFixed(2)} מ"ר\t\t${mtValue} מ"ט\n`;
+          const glassTypeLabel = isHebrew ? 'סוג זכוכית' : 'Glass type';
+          tableHeader = `
+            <tr>
+              <th>${glassTypeLabel}</th>
+              <th>${t('materials.width')} (מ"מ)</th>
+              <th>${t('materials.height')} (מ"מ)</th>
+              <th>${t('materials.quantity')}</th>
+            </tr>`;
+          glassTableData.forEach((row) => {
+            tableRows += `<tr><td>${escapeHtml(row.glassType)}</td><td>${row.widthMm}</td><td>${row.heightMm}</td><td>${row.quantity}</td></tr>`;
           });
-
-          const totalArea = glassMeasurements.reduce((sum, m) => sum + m.areaMeters, 0);
-          const totalMt = glassMeasurements.reduce((sum, m) => sum + m.areaMt, 0);
-          const totalMtValue = totalMt % 1 === 0 ? totalMt.toString() : totalMt.toFixed(1);
-          content += '\n' + '-'.repeat(80) + '\n';
-          content += isHebrew
-            ? `סה"כ:\t\t\t\t\t\t${totalArea.toFixed(2)} מ"ר\t\t${totalMtValue} מ"ט\n`
-            : `Total:\t\t\t\t\t\t${totalArea.toFixed(2)} m²\t\t${totalMtValue} מ"ט\n`;
+          const totalQty = glassTableData.reduce((s, r) => s + r.quantity, 0);
+          totalRow = `<tr class="total-row"><td colspan="3"><strong>${t('materials.total')}</strong></td><td><strong>${totalQty}</strong></td></tr>`;
         }
       } else {
-        // All materials view
-        if (materials.length === 0) {
-          content += isHebrew ? 'אין חומרים להזמנה עבור הזמנה זו.\n' : 'No materials to order for this order.\n';
+        if (materialsTableData.length === 0) {
+          emptyMsg = isHebrew ? 'אין פרופילים להזמנה עבור הזמנה זו.' : 'No profiles to order for this order.';
         } else {
-          content += isHebrew 
-            ? 'סוג חומר\t\tכמות (מ"ט)\t\tכמות (מטר)\n'
-            : 'Material Type\t\tQuantity (מ"ט)\t\tQuantity (Meters)\n';
-          content += '-'.repeat(50) + '\n';
-          
-          materials.forEach((material, index) => {
-            const mtValue = material.quantityInMt % 1 === 0 
-              ? material.quantityInMt.toString() 
-              : material.quantityInMt.toFixed(1);
-            content += `${index + 1}. ${material.type}\t\t${mtValue} מ"ט\t\t${material.quantity.toFixed(2)} מטר\n`;
+          tableHeader = `
+            <tr>
+              <th>${t('materials.profileNumber')}</th>
+              <th>${t('materials.profileShape')}</th>
+              <th>${t('materials.profileName')}</th>
+              <th>${t('materials.color')}</th>
+              <th>${t('materials.quantity')}</th>
+            </tr>`;
+          materialsTableData.forEach((row) => {
+            const qStr = row.quantity % 1 === 0 ? String(row.quantity) : row.quantity.toFixed(2);
+            const profileItem = getProfile(row.profileNumber);
+            const shapeCell = profileItem?.imageBase64
+              ? `<td class="shape-cell"><img src="${profileItem.imageBase64}" alt="" class="shape-img" /></td>`
+              : `<td>${isHebrew ? 'אין סרטוט' : 'No drawing'}</td>`;
+            tableRows += `<tr><td>${escapeHtml(row.profileNumber)}</td>${shapeCell}<td>${escapeHtml(row.profileName)}</td><td>${escapeHtml(row.color)}</td><td>${qStr}</td></tr>`;
           });
-
-          const totalMt = materials.reduce((sum, m) => sum + m.quantityInMt, 0);
-          const totalMeters = materials.reduce((sum, m) => sum + m.quantity, 0);
-          const totalMtValue = totalMt % 1 === 0 ? totalMt.toString() : totalMt.toFixed(1);
-          content += '\n' + '-'.repeat(50) + '\n';
-          content += isHebrew
-            ? `סה"כ:\t\t${totalMtValue} מ"ט\t\t${totalMeters.toFixed(2)} מטר\n`
-            : `Total:\t\t${totalMtValue} מ"ט\t\t${totalMeters.toFixed(2)} Meters\n`;
+          const totalRods = materialsTableData.reduce((s, r) => s + r.quantity, 0);
+          const totalStr = totalRods % 1 === 0 ? String(totalRods) : totalRods.toFixed(2);
+          totalRow = `<tr class="total-row"><td colspan="4"><strong>${t('materials.total')}</strong></td><td><strong>${totalStr}</strong></td></tr>`;
         }
       }
+
+      const tableHtml = emptyMsg
+        ? `<p class="empty-msg">${emptyMsg}</p>`
+        : `<table class="print-table"><thead>${tableHeader}</thead><tbody>${tableRows}${totalRow}</tbody></table>`;
+
+      const headerMeta = [
+        `${isHebrew ? 'הזמנה' : 'Order'}: ${escapeHtml(selectedOrder.orderName)}`,
+        `${isHebrew ? 'תאריך' : 'Date'}: ${escapeHtml(selectedOrder.date)}`,
+        selectedCustomer
+          ? `${isHebrew ? 'לקוח' : 'Cust'}: ${escapeHtml(selectedCustomer.name)}${selectedCustomer.phone ? ` · ${escapeHtml(selectedCustomer.phone)}` : ''}`
+          : '',
+        selectedCustomer?.address
+          ? `${isHebrew ? 'כתובת' : 'Addr'}: ${escapeHtml(selectedCustomer.address)}`
+          : '',
+        `${isHebrew ? 'נוצר' : 'Out'}: ${escapeHtml(createdAt)}`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const subTitle =
+        materialViewMode === 'glass'
+          ? isHebrew
+            ? 'זכוכית'
+            : 'Glass'
+          : isHebrew
+            ? 'פרופילים'
+            : 'Profiles';
+
+      const htmlContent = `
+        <!DOCTYPE html>
+        <html dir="${isHebrew ? 'rtl' : 'ltr'}" lang="${isHebrew ? 'he' : 'en'}">
+        <head>
+          <meta charset="utf-8">
+          <title>${isHebrew ? 'הזמנת חומרים' : 'Materials Order'}</title>
+          <style>
+            @page { size: A4; margin: 8mm; }
+            * { box-sizing: border-box; }
+            body { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; line-height: 1.2; padding: 0; margin: 0; direction: ${isHebrew ? 'rtl' : 'ltr'}; color: #111; }
+            h1 { font-size: 11pt; margin: 0 0 2px; font-weight: 700; }
+            .sub { font-size: 9pt; font-weight: 600; margin: 0 0 4px; color: #333; }
+            .meta { font-size: 8pt; color: #333; margin-bottom: 6px; border-bottom: 1px solid #ccc; padding-bottom: 3px; }
+            .print-table { width: 100%; border-collapse: collapse; margin: 0; font-size: 8.5pt; }
+            .print-table th, .print-table td { border: 1px solid #222; padding: 2px 4px; text-align: center; }
+            .print-table th { background: #e8e8e8; font-weight: 700; padding: 2px 3px; }
+            .print-table tbody tr:nth-child(even) { background: #f9f9f9; }
+            .print-table .total-row { background: #e0f0ff !important; font-weight: 700; }
+            .print-table .shape-cell { vertical-align: middle; }
+            .print-table .shape-img { max-width: 36px; max-height: 28px; object-fit: contain; display: block; margin: 0 auto; }
+            .empty-msg { padding: 8px; text-align: center; color: #666; font-size: 9pt; }
+            @media print {
+              body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .print-table { page-break-inside: avoid; }
+            }
+          </style>
+        </head>
+        <body>
+          <h1>${isHebrew ? 'הזמנת חומרים' : 'Materials Order'}</h1>
+          <p class="sub">${subTitle}</p>
+          <div class="meta">${headerMeta}</div>
+          ${tableHtml}
+          <script>window.onload=function(){window.print();}</script>
+        </body>
+        </html>`;
 
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         const printWindow = window.open('', '_blank');
         if (printWindow) {
-          printWindow.document.write(`
-            <html dir="rtl">
-              <head>
-                <title>הזמנת חומרים</title>
-                <style>
-                  body { font-family: Arial, sans-serif; padding: 20px; direction: rtl; }
-                  pre { font-family: 'Courier New', monospace; white-space: pre-wrap; }
-                </style>
-              </head>
-              <body>
-                <pre>${content}</pre>
-                <script>window.print();</script>
-              </body>
-            </html>
-          `);
+          printWindow.document.write(htmlContent);
           printWindow.document.close();
         }
       } else {
+        const lines = [
+          isHebrew ? 'הזמנת חומרים' : 'Materials Order',
+          `${isHebrew ? 'הזמנה' : 'Order'}: ${selectedOrder.orderName}`,
+          `${isHebrew ? 'תאריך' : 'Date'}: ${selectedOrder.date}`,
+          ...(selectedCustomer ? [`${isHebrew ? 'לקוח' : 'Customer'}: ${selectedCustomer.name}`] : []),
+          '',
+          materialViewMode === 'glass' ? (isHebrew ? 'הזמנת זכוכית' : 'Glass Order') : (isHebrew ? 'הזמנת חומרים' : 'Materials Order'),
+        ];
+        if (emptyMsg) lines.push(emptyMsg);
+        else if (materialViewMode === 'glass' && glassTableData.length) {
+          lines.push(`${language === 'he' ? 'סוג זכוכית' : 'Glass type'}\t${t('materials.width')}\t${t('materials.height')}\t${t('materials.quantity')}`);
+          glassTableData.forEach((r) => lines.push(`${r.glassType}\t${r.widthMm}\t${r.heightMm}\t${r.quantity}`));
+          lines.push(`${t('materials.total')}: ${glassTableData.reduce((s, r) => s + r.quantity, 0)}`);
+        } else if (materialViewMode === 'all' && materialsTableData.length) {
+          lines.push(`${t('materials.profileNumber')}\t${t('materials.profileShape')}\t${t('materials.color')}\t${t('materials.quantity')}`);
+          materialsTableData.forEach((r) => lines.push(`${r.profileNumber}\t${r.profileShape}\t${r.color}\t${r.quantity % 1 === 0 ? r.quantity : r.quantity.toFixed(2)}`));
+          lines.push(`${t('materials.total')}: ${materialsTableData.reduce((s, r) => s + r.quantity, 0)}`);
+        }
         await Share.share({
-          message: content,
+          message: lines.join('\n'),
           title: language === 'he' ? 'הזמנת חומרים' : 'Materials Order',
         });
       }
-    } catch (error) {
+    } catch {
       Alert.alert(
         language === 'he' ? 'שגיאה' : 'Error',
         language === 'he' ? 'נכשל ביצירת הדפסה' : 'Failed to generate print'
       );
     }
   };
+
+  function escapeHtml(s: string): string {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  const lineBorder = sheetLineBorder(colors);
+  const elevatedBg = (colors as { backgroundElevated?: string }).backgroundElevated ?? colors.background;
+  const { listMaxHeight: pickerListMaxHeight } = useSheetModalMetrics();
 
   return (
     <ThemedView style={styles.container}>
@@ -417,18 +358,30 @@ export default function MaterialsScreen() {
       <DashboardToolbar />
 
       <TouchableOpacity
-        style={[styles.profileCatalogLink, { borderColor: colors.tint + '50', backgroundColor: colors.tint + '10' }]}
+        style={[styles.profileCatalogLink, { borderColor: lineBorder }]}
         onPress={() => router.push('/(tabs)/profile-catalog')}
       >
-        <IconSymbol name="photo.stack" size={22} color={colors.tint} />
-        <ThemedText style={[styles.profileCatalogLinkText, { color: colors.tint }]}>
+        <IconSymbol name="photo.stack" size={18} color={colors.tint} />
+        <ThemedText style={[styles.profileCatalogLinkText, { color: colors.text }]}>
           {language === 'he' ? 'קטלוג פרופילים – תמונות חתך' : 'Profile catalog – cross-section images'}
         </ThemedText>
       </TouchableOpacity>
 
+      {selectedCustomerId && selectedOrderId ? (
+        <TouchableOpacity
+          style={[styles.profileCatalogLink, { borderColor: lineBorder }]}
+          onPress={() => pushOrderTab(router, '/(tabs)/cutting-plan', selectedCustomerId, selectedOrderId)}
+        >
+          <IconSymbol name="scissors" size={18} color={colors.tint} />
+          <ThemedText style={[styles.profileCatalogLinkText, { color: colors.text }]}>
+            {t('materials.openCuttingPlan')}
+          </ThemedText>
+        </TouchableOpacity>
+      ) : null}
+
       <ThemedView style={styles.searchContainer}>
-        <ThemedView style={[styles.searchInputContainer, { borderColor: colors.icon + '40' }]}>
-          <IconSymbol name="magnifyingglass" size={20} color={colors.icon} style={styles.searchIcon} />
+        <ThemedView style={[styles.searchInputContainer, { borderColor: lineBorder }]}>
+          <IconSymbol name="magnifyingglass" size={18} color={colors.icon} style={styles.searchIcon} />
           <TextInput
             style={[styles.searchInput, { color: colors.text, textAlign: language === 'he' ? 'right' : 'left' }]}
             placeholder={language === 'he' ? 'חפש הזמנות...' : 'Search orders...'}
@@ -438,34 +391,67 @@ export default function MaterialsScreen() {
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearButton}>
-              <IconSymbol name="xmark.circle.fill" size={20} color={colors.icon} />
+              <IconSymbol name="xmark.circle.fill" size={18} color={colors.icon} />
             </TouchableOpacity>
           )}
         </ThemedView>
       </ThemedView>
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+        {/* שלב 1: בחירת לקוח */}
+        <ThemedView style={styles.orderSelector}>
+          <ThemedText style={styles.sectionTitle}>{t('materials.selectCustomer')}:</ThemedText>
+          <TouchableOpacity
+            style={[styles.orderButton, { borderColor: lineBorder }]}
+            onPress={() => setCustomerPickerVisible(true)}
+          >
+            <ThemedText
+              style={[
+                styles.orderButtonText,
+                {
+                  color: selectedCustomerId
+                    ? colors.text
+                    : ((colors as { textSecondary?: string }).textSecondary ?? colors.icon),
+                },
+              ]}
+            >
+              {selectedCustomerId && getCustomerById(selectedCustomerId)
+                ? getCustomerById(selectedCustomerId)!.name
+                : t('materials.selectCustomerPlaceholder')}
+            </ThemedText>
+            <IconSymbol name="chevron.down" size={18} color={colors.icon} />
+          </TouchableOpacity>
+        </ThemedView>
+
+        {/* שלב 1 (המשך): בחירת הזמנה של הלקוח */}
         <ThemedView style={styles.orderSelector}>
           <ThemedText style={styles.sectionTitle}>{t('materials.selectOrder')}:</ThemedText>
           <TouchableOpacity
-            style={[styles.orderButton, { 
-              borderColor: colors.icon + '40',
-              backgroundColor: selectedOrderId ? colors.tint + '10' : 'transparent'
-            }]}
+            style={[styles.orderButton, { borderColor: lineBorder }]}
             onPress={() => setOrderPickerVisible(true)}
+            disabled={!selectedCustomerId}
           >
-            <ThemedText style={[styles.orderButtonText, { 
-              color: selectedOrderId ? colors.tint : colors.icon 
-            }]}>
-              {selectedOrder ? `${selectedOrder.orderName} - ${selectedOrder.date}` : t('materials.selectOrderPlaceholder')}
+            <ThemedText
+              style={[
+                styles.orderButtonText,
+                {
+                  color: selectedOrderId
+                    ? colors.text
+                    : !selectedCustomerId
+                      ? ((colors as { textSecondary?: string }).textSecondary ?? colors.icon)
+                      : ((colors as { textSecondary?: string }).textSecondary ?? colors.icon),
+                },
+              ]}
+            >
+              {selectedOrder ? `${selectedOrder.orderName} - ${selectedOrder.date}` : !selectedCustomerId ? t('materials.selectCustomerFirst') : t('materials.selectOrderPlaceholder')}
             </ThemedText>
-            <IconSymbol name="chevron.down" size={20} color={colors.icon} />
+            <IconSymbol name="chevron.down" size={18} color={colors.icon} />
           </TouchableOpacity>
         </ThemedView>
 
         {selectedOrder && (
           <>
-            <ThemedView style={styles.orderInfo}>
+            <ThemedView style={[styles.orderInfo, { borderColor: lineBorder }]}>
               <ThemedView style={styles.infoRow}>
                 <ThemedText style={styles.infoLabel}>{t('materials.order')}:</ThemedText>
                 <ThemedText style={styles.infoValue}>{selectedOrder.orderName}</ThemedText>
@@ -488,56 +474,38 @@ export default function MaterialsScreen() {
               )}
             </ThemedView>
 
-            {/* Material View Mode Selector */}
+            {/* שלב 2: סוג הזמנה – הזמנת זכוכית או הזמנת חומרים */}
             <ThemedView style={styles.viewModeSelector}>
-              <ThemedText style={styles.sectionTitle}>{language === 'he' ? 'סוג הזמנה:' : 'Order Type:'}</ThemedText>
+              <ThemedText style={styles.sectionTitle}>{t('materials.orderType')}</ThemedText>
               <ThemedView style={styles.viewModeButtons}>
                 <TouchableOpacity
                   style={[
                     styles.viewModeButton,
                     {
-                      backgroundColor: materialViewMode === 'glass' ? colors.tint : 'transparent',
-                      borderColor: materialViewMode === 'glass' ? colors.tint : colors.icon + '40',
+                      backgroundColor: materialViewMode === 'glass' ? colors.tint : (colors as { backgroundElevated?: string }).backgroundElevated ?? colors.background,
+                      borderColor: materialViewMode === 'glass' ? colors.tint : lineBorder,
                     },
                   ]}
                   onPress={() => setMaterialViewMode('glass')}
                 >
-                  <IconSymbol 
-                    name="square.stack.3d.up.fill" 
-                    size={20} 
-                    color={materialViewMode === 'glass' ? '#fff' : colors.icon} 
-                  />
-                  <ThemedText
-                    style={[
-                      styles.viewModeButtonText,
-                      { color: materialViewMode === 'glass' ? '#fff' : colors.text },
-                    ]}
-                  >
-                    {language === 'he' ? 'זכוכית' : 'Glass'}
+                  <IconSymbol name="square.stack.3d.up.fill" size={18} color={materialViewMode === 'glass' ? '#fff' : colors.icon} />
+                  <ThemedText style={[styles.viewModeButtonText, { color: materialViewMode === 'glass' ? '#fff' : colors.text }]}>
+                    {t('materials.glassOrder')}
                   </ThemedText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
                     styles.viewModeButton,
                     {
-                      backgroundColor: materialViewMode === 'all' ? colors.tint : 'transparent',
-                      borderColor: materialViewMode === 'all' ? colors.tint : colors.icon + '40',
+                      backgroundColor: materialViewMode === 'all' ? colors.tint : (colors as { backgroundElevated?: string }).backgroundElevated ?? colors.background,
+                      borderColor: materialViewMode === 'all' ? colors.tint : lineBorder,
                     },
                   ]}
                   onPress={() => setMaterialViewMode('all')}
                 >
-                  <IconSymbol 
-                    name="cube.box.fill" 
-                    size={20} 
-                    color={materialViewMode === 'all' ? '#fff' : colors.icon} 
-                  />
-                  <ThemedText
-                    style={[
-                      styles.viewModeButtonText,
-                      { color: materialViewMode === 'all' ? '#fff' : colors.text },
-                    ]}
-                  >
-                    {language === 'he' ? 'כל החומרים' : 'All Materials'}
+                  <IconSymbol name="cube.box.fill" size={18} color={materialViewMode === 'all' ? '#fff' : colors.icon} />
+                  <ThemedText style={[styles.viewModeButtonText, { color: materialViewMode === 'all' ? '#fff' : colors.text }]}>
+                    {t('materials.materialsOrder')}
                   </ThemedText>
                 </TouchableOpacity>
               </ThemedView>
@@ -545,7 +513,7 @@ export default function MaterialsScreen() {
           </>
         )}
 
-        {selectedOrder && materialViewMode === 'glass' && glassMeasurements.length > 0 && (
+        {selectedOrder && materialViewMode === 'glass' && glassTableData.length > 0 && (
           <>
             <ThemedView style={styles.materialsHeader}>
               <ThemedText style={styles.sectionTitle}>{language === 'he' ? 'רשימת זכוכית - מדידות:' : 'Glass List - Measurements:'}</ThemedText>
@@ -553,65 +521,45 @@ export default function MaterialsScreen() {
                 style={[styles.printButton, { backgroundColor: colors.tint }]}
                 onPress={handlePrint}
               >
-                <IconSymbol name="printer" size={20} color="#fff" />
+                <IconSymbol name="printer" size={18} color="#fff" />
                 <ThemedText style={styles.printButtonText}>{t('common.print')}</ThemedText>
               </TouchableOpacity>
             </ThemedView>
 
-            <ThemedView style={styles.materialsTable}>
-              <ThemedView style={styles.tableHeader}>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1 }]}>#</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 2 }]}>{language === 'he' ? 'מוצר' : 'Product'}</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1.5 }]}>{language === 'he' ? 'רוחב זכוכית (מ"מ)' : 'Glass Width (mm)'}</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1.5 }]}>{language === 'he' ? 'אורך זכוכית (מ"מ)' : 'Glass Length (mm)'}</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1 }]}>{language === 'he' ? 'שטח (מ"ר)' : 'Area (m²)'}</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1 }]}>{t('materials.quantityMt')}</ThemedText>
+            <ThemedView style={[styles.materialsTable, { borderColor: lineBorder }]}>
+              <ThemedView style={[styles.tableHeader, { borderBottomColor: lineBorder, backgroundColor: elevatedBg }]}>
+                <ThemedText style={[styles.tableHeaderText, { flex: 1.5 }]}>{language === 'he' ? 'סוג זכוכית' : 'Glass type'}</ThemedText>
+                <ThemedText style={[styles.tableHeaderText, { flex: 1.2 }]}>{t('materials.width')} (mm)</ThemedText>
+                <ThemedText style={[styles.tableHeaderText, { flex: 1.2 }]}>{t('materials.height')} (mm)</ThemedText>
+                <ThemedText style={[styles.tableHeaderText, { flex: 0.8 }]}>{t('materials.quantity')}</ThemedText>
               </ThemedView>
 
-              {glassMeasurements.map((item, index) => (
-                <ThemedView 
-                  key={item.id} 
+              {glassTableData.map((row, index) => (
+                <ThemedView
+                  key={`${row.widthMm}-${row.heightMm}-${row.glassType}-${index}`}
                   style={[
                     styles.tableRow,
-                    { borderColor: colors.icon + '30' },
-                    index % 2 === 0 && { backgroundColor: colors.tint + '05' }
+                    { borderBottomColor: lineBorder },
                   ]}
                 >
-                  <ThemedText style={[styles.tableCell, { flex: 1, fontWeight: '600' }]}>{index + 1}</ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 2 }]}>{item.productName}</ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 1.5 }]}>{item.glassWidth.toFixed(1)}</ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 1.5 }]}>{item.glassLength.toFixed(1)}</ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 1 }]}>
-                    {item.areaMeters.toFixed(2)} {language === 'he' ? 'מ"ר' : 'm²'}
-                  </ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 1, fontWeight: '600' }]}>
-                    {item.areaMt % 1 === 0 
-                      ? `${item.areaMt} מ"ט` 
-                      : `${item.areaMt.toFixed(1)} מ"ט`}
-                  </ThemedText>
+                  <ThemedText style={[styles.tableCell, { flex: 1.5 }]} numberOfLines={2}>{row.glassType}</ThemedText>
+                  <ThemedText style={[styles.tableCell, { flex: 1.2 }]}>{row.widthMm}</ThemedText>
+                  <ThemedText style={[styles.tableCell, { flex: 1.2 }]}>{row.heightMm}</ThemedText>
+                  <ThemedText style={[styles.tableCell, { flex: 0.8, fontWeight: '600' }]}>{row.quantity}</ThemedText>
                 </ThemedView>
               ))}
 
-              <ThemedView style={[styles.tableFooter, { borderColor: colors.tint, backgroundColor: colors.tint + '10' }]}>
-                <ThemedText style={[styles.tableFooterText, { flex: 6, fontWeight: '700' }]}>{t('materials.total')}:</ThemedText>
-                <ThemedText style={[styles.tableFooterText, { flex: 1, fontWeight: '700', color: colors.tint }]}>
-                  {(() => {
-                    const totalArea = glassMeasurements.reduce((sum, m) => sum + m.areaMeters, 0);
-                    return `${totalArea.toFixed(2)} ${language === 'he' ? 'מ"ר' : 'm²'}`;
-                  })()}
-                </ThemedText>
-                <ThemedText style={[styles.tableFooterText, { flex: 1, fontWeight: '700', color: colors.tint }]}>
-                  {(() => {
-                    const totalMt = glassMeasurements.reduce((sum, m) => sum + m.areaMt, 0);
-                    return totalMt % 1 === 0 ? `${totalMt} מ"ט` : `${totalMt.toFixed(1)} מ"ט`;
-                  })()}
+              <ThemedView style={[styles.tableFooter, { borderTopColor: lineBorder }]}>
+                <ThemedText style={[styles.tableFooterText, { flex: 3.9, fontWeight: '600' }]}>{t('materials.total')}:</ThemedText>
+                <ThemedText style={[styles.tableFooterText, { flex: 0.8, fontWeight: '600', color: colors.text }]}>
+                  {glassTableData.reduce((s, r) => s + r.quantity, 0)}
                 </ThemedText>
               </ThemedView>
             </ThemedView>
           </>
         )}
 
-        {selectedOrder && materialViewMode === 'all' && materials.length > 0 && (
+        {selectedOrder && materialViewMode === 'all' && materialsTableData.length > 0 && (
           <>
             <ThemedView style={styles.materialsHeader}>
               <ThemedText style={styles.sectionTitle}>{t('materials.materialsList')}:</ThemedText>
@@ -619,56 +567,88 @@ export default function MaterialsScreen() {
                 style={[styles.printButton, { backgroundColor: colors.tint }]}
                 onPress={handlePrint}
               >
-                <IconSymbol name="printer" size={20} color="#fff" />
+                <IconSymbol name="printer" size={18} color="#fff" />
                 <ThemedText style={styles.printButtonText}>{t('common.print')}</ThemedText>
               </TouchableOpacity>
             </ThemedView>
 
-            <ThemedView style={styles.materialsTable}>
-              <ThemedView style={styles.tableHeader}>
-                <ThemedText style={[styles.tableHeaderText, { flex: 2 }]}>{t('materials.materialType')}</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1 }]}>{t('materials.quantityMt')}</ThemedText>
-                <ThemedText style={[styles.tableHeaderText, { flex: 1 }]}>{t('materials.quantityMeters')}</ThemedText>
-              </ThemedView>
+            {/* הזמנת חומרים – תצוגה אנכית: כרטיס לכל פרופיל עם סרטוט לפי מס פרופיל */}
+            <View style={styles.materialsVerticalList}>
+              {materialsTableData.map((row, index) => {
+                const profileItem = getProfile(row.profileNumber);
+                const hasShapeImage = !!profileItem?.imageBase64;
+                return (
+                  <View
+                    key={`${row.profileNumber}-${row.profileShape}-${row.color}-${index}`}
+                    style={[
+                      styles.materialCard,
+                      {
+                        borderColor: lineBorder,
+                        backgroundColor: (colors as { backgroundElevated?: string }).backgroundElevated ?? colors.background,
+                      },
+                    ]}
+                  >
+                    <ThemedText
+                      style={[
+                        styles.materialCardLabel,
+                        { color: (colors as { textSecondary?: string }).textSecondary ?? colors.icon },
+                      ]}
+                    >
+                      {t('materials.profileNumber')}
+                    </ThemedText>
+                    <ThemedText style={[styles.materialCardValue, { color: colors.text, fontWeight: '700' }]}>{row.profileNumber}</ThemedText>
 
-              {materials.map((material, index) => (
-                <ThemedView 
-                  key={index} 
-                  style={[
-                    styles.tableRow,
-                    { borderColor: colors.icon + '30' },
-                    index % 2 === 0 && { backgroundColor: colors.tint + '05' }
-                  ]}
-                >
-                  <ThemedText style={[styles.tableCell, { flex: 2 }]}>{material.type}</ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 1, fontWeight: '600' }]}>
-                    {material.quantityInMt % 1 === 0 
-                      ? `${material.quantityInMt} מ"ט` 
-                      : `${material.quantityInMt.toFixed(1)} מ"ט`}
-                  </ThemedText>
-                  <ThemedText style={[styles.tableCell, { flex: 1 }]}>
-                    {material.quantity.toFixed(2)} {language === 'he' ? 'מטר' : 'm'}
-                  </ThemedText>
-                </ThemedView>
-              ))}
+                    <ThemedText
+                      style={[
+                        styles.materialCardLabel,
+                        { color: (colors as { textSecondary?: string }).textSecondary ?? colors.icon, marginTop: 12 },
+                      ]}
+                    >
+                      {t('materials.profileShape')}
+                    </ThemedText>
+                    <View style={[styles.materialCardShapeSlot, { borderColor: lineBorder, backgroundColor: colors.background }]}>
+                      {hasShapeImage ? (
+                        <Image source={{ uri: profileItem!.imageBase64! }} style={styles.materialCardImage} resizeMode="contain" />
+                      ) : (
+                        <ThemedText style={[styles.materialCardPlaceholder, { color: colors.icon }]}>
+                          {language === 'he' ? 'אין סרטוט' : 'No drawing'}
+                        </ThemedText>
+                      )}
+                    </View>
 
-              <ThemedView style={[styles.tableFooter, { borderColor: colors.tint, backgroundColor: colors.tint + '10' }]}>
-                <ThemedText style={[styles.tableFooterText, { flex: 2, fontWeight: '700' }]}>{t('materials.total')}:</ThemedText>
-                <ThemedText style={[styles.tableFooterText, { flex: 1, fontWeight: '700', color: colors.tint }]}>
-                  {(() => {
-                    const totalMt = materials.reduce((sum, m) => sum + m.quantityInMt, 0);
-                    return totalMt % 1 === 0 ? `${totalMt} מ"ט` : `${totalMt.toFixed(1)} מ"ט`;
-                  })()}
+                    <ThemedText
+                      style={[
+                        styles.materialCardLabel,
+                        { color: (colors as { textSecondary?: string }).textSecondary ?? colors.icon, marginTop: 8 },
+                      ]}
+                    >
+                      {t('materials.profileName')}
+                    </ThemedText>
+                    <ThemedText style={[styles.materialCardValue, { color: colors.text }]} numberOfLines={2}>{row.profileName}</ThemedText>
+
+                    <ThemedText style={[styles.materialCardLabel, { color: colors.textSecondary, marginTop: 8 }]}>{t('materials.color')}</ThemedText>
+                    <ThemedText style={[styles.materialCardValue, { color: colors.text }]}>{row.color}</ThemedText>
+
+                    <ThemedText style={[styles.materialCardLabel, { color: colors.textSecondary, marginTop: 8 }]}>{t('materials.quantity')}</ThemedText>
+                    <ThemedText style={[styles.materialCardValue, { color: colors.text, fontWeight: '600', fontSize: 17 }]}>
+                      {row.quantity % 1 === 0 ? row.quantity : row.quantity.toFixed(2)}
+                    </ThemedText>
+                  </View>
+                );
+              })}
+
+              <View style={[styles.materialCardTotal, { borderColor: lineBorder }]}>
+                <ThemedText style={[styles.materialCardValue, { color: colors.text, fontWeight: '600', fontSize: 16 }]}>
+                  {t('materials.total')}: {materialsTableData.reduce((s, r) => s + r.quantity, 0) % 1 === 0
+                    ? materialsTableData.reduce((s, r) => s + r.quantity, 0)
+                    : materialsTableData.reduce((s, r) => s + r.quantity, 0).toFixed(2)}
                 </ThemedText>
-                <ThemedText style={[styles.tableFooterText, { flex: 1, fontWeight: '700', color: colors.tint }]}>
-                  {materials.reduce((sum, m) => sum + m.quantity, 0).toFixed(2)} {language === 'he' ? 'מטר' : 'm'}
-                </ThemedText>
-              </ThemedView>
-            </ThemedView>
+              </View>
+            </View>
           </>
         )}
 
-        {selectedOrder && materialViewMode === 'glass' && glassMeasurements.length === 0 && (
+        {selectedOrder && materialViewMode === 'glass' && glassTableData.length === 0 && (
           <ThemedView style={styles.emptyContainer}>
             <IconSymbol name="square.stack.3d.up" size={64} color={colors.icon} />
             <ThemedText style={styles.emptyText}>
@@ -682,7 +662,7 @@ export default function MaterialsScreen() {
           </ThemedView>
         )}
 
-        {selectedOrder && materialViewMode === 'all' && materials.length === 0 && (
+        {selectedOrder && materialViewMode === 'all' && materialsTableData.length === 0 && (
           <ThemedView style={styles.emptyContainer}>
             <IconSymbol name="cube.box" size={64} color={colors.icon} />
             <ThemedText style={styles.emptyText}>{t('materials.noMaterials')}</ThemedText>
@@ -692,70 +672,133 @@ export default function MaterialsScreen() {
           </ThemedView>
         )}
 
-        {!selectedOrder && (
+        {!selectedOrder && selectedCustomerId && (
           <ThemedView style={styles.emptyContainer}>
-            <IconSymbol name="cube.box" size={64} color={colors.icon} />
+            <IconSymbol name="doc.text" size={64} color={colors.icon} />
             <ThemedText style={styles.emptyText}>{t('materials.selectOrderFirst')}</ThemedText>
+            <ThemedText style={styles.emptySubtext}>{t('materials.clickToSelect')}</ThemedText>
+          </ThemedView>
+        )}
+
+        {!selectedCustomerId && (
+          <ThemedView style={styles.emptyContainer}>
+            <IconSymbol name="person.2" size={64} color={colors.icon} />
+            <ThemedText style={styles.emptyText}>{t('materials.selectCustomerFirst')}</ThemedText>
             <ThemedText style={styles.emptySubtext}>
-              {t('materials.clickToSelect')}
+              {language === 'he' ? 'בחר לקוח ואז הזמנה להצגת הזמנת זכוכית או חומרים' : 'Select a customer then an order to view glass or materials order'}
             </ThemedText>
           </ThemedView>
         )}
       </ScrollView>
 
-      {/* Order Picker Modal */}
-      <Modal
-        visible={orderPickerVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setOrderPickerVisible(false)}
+      <SheetModal
+        visible={customerPickerVisible}
+        onClose={() => setCustomerPickerVisible(false)}
+        title={t('materials.selectCustomer')}
       >
-        <ThemedView style={styles.modalOverlay}>
-          <ThemedView lightColor="#fff" darkColor={Colors.dark.background} style={styles.pickerModalContent}>
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">{t('materials.selectOrder')}</ThemedText>
-              <TouchableOpacity onPress={() => setOrderPickerVisible(false)}>
-                <IconSymbol name="xmark.circle.fill" size={28} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-            {filteredOrders.length === 0 ? (
-              <ThemedView style={styles.emptyPickerContainer}>
-                <ThemedText style={styles.emptyPickerText}>{t('orders.noOrders')}</ThemedText>
-                <ThemedText style={styles.emptyPickerSubtext}>{t('orders.addFirst')}</ThemedText>
-              </ThemedView>
-            ) : (
-              <ScrollView>
-                {filteredOrders.map((order) => {
-                  const customer = getCustomerById(order.customerId);
-                  return (
-                    <TouchableOpacity
-                      key={order.id}
-                      style={[
-                        styles.orderOption,
-                        selectedOrderId === order.id && { backgroundColor: colors.tint + '20' }
-                      ]}
-                      onPress={() => {
-                        setSelectedOrderId(order.id);
-                        setOrderPickerVisible(false);
-                      }}
-                    >
-                      <ThemedView>
-                        <ThemedText style={styles.orderOptionText}>{order.orderName}</ThemedText>
-                        <ThemedText style={styles.orderOptionSubtext}>
-                          {customer?.name || 'ללא לקוח'} • {order.date}
-                        </ThemedText>
-                      </ThemedView>
-                      {selectedOrderId === order.id && (
-                        <IconSymbol name="chevron.right" size={20} color={colors.tint} />
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </ThemedView>
+        <ThemedView style={[styles.searchInputContainer, sm.modalSearchRow, { borderColor: lineBorder }]}>
+          <IconSymbol name="magnifyingglass" size={17} color={colors.icon} style={styles.searchIcon} />
+          <TextInput
+            style={[styles.searchInput, sm.modalSearchInput, { color: colors.text, textAlign: language === 'he' ? 'right' : 'left' }]}
+            placeholder={t('orders.searchCustomerPlaceholder')}
+            placeholderTextColor={colors.icon}
+            value={customerSearchQuery}
+            onChangeText={setCustomerSearchQuery}
+          />
         </ThemedView>
-      </Modal>
+        {filteredCustomers.length === 0 ? (
+          <ThemedView style={sm.emptyPickerContainer}>
+            <ThemedText style={sm.emptyPickerText}>{t('orders.noCustomersYet')}</ThemedText>
+            <ThemedText style={sm.emptyPickerSubtext}>{t('orders.addCustomersFirst')}</ThemedText>
+          </ThemedView>
+        ) : (
+          <ScrollView
+            style={[sm.pickerScroll, { maxHeight: pickerListMaxHeight }]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {filteredCustomers.map((customer) => (
+              <TouchableOpacity
+                key={customer.id}
+                style={[
+                  sm.orderOption,
+                  { borderColor: lineBorder },
+                  selectedCustomerId === customer.id && { backgroundColor: colors.tint + '0F' },
+                ]}
+                onPress={() => {
+                  setSelectedCustomerId(customer.id);
+                  setSelectedOrderId('');
+                  setCustomerPickerVisible(false);
+                }}
+              >
+                <ThemedText style={[sm.orderOptionText, { color: colors.text }]}>{customer.name}</ThemedText>
+                {selectedCustomerId === customer.id ? (
+                  <IconSymbol name="checkmark.circle.fill" size={20} color={colors.tint} />
+                ) : null}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
+      </SheetModal>
+
+      <SheetModal
+        visible={orderPickerVisible}
+        onClose={() => setOrderPickerVisible(false)}
+        title={t('materials.selectOrder')}
+      >
+        {!selectedCustomerId ? (
+          <ThemedView style={sm.emptyPickerContainer}>
+            <ThemedText style={sm.emptyPickerText}>{t('materials.selectCustomerFirst')}</ThemedText>
+            <ThemedText style={sm.emptyPickerSubtext}>
+              {language === 'he' ? 'בחר לקוח למעלה ואז בחר הזמנה' : 'Select a customer above, then select an order'}
+            </ThemedText>
+          </ThemedView>
+        ) : filteredOrdersForPicker.length === 0 ? (
+          <ThemedView style={sm.emptyPickerContainer}>
+            <ThemedText style={sm.emptyPickerText}>{t('orders.noOrders')}</ThemedText>
+            <ThemedText style={sm.emptyPickerSubtext}>{t('orders.addFirst')}</ThemedText>
+          </ThemedView>
+        ) : (
+          <ScrollView
+            style={[sm.pickerScroll, { maxHeight: pickerListMaxHeight }]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {filteredOrdersForPicker.map((order) => {
+              const customer = getCustomerById(order.customerId);
+              return (
+                <TouchableOpacity
+                  key={order.id}
+                  style={[
+                    sm.orderOption,
+                    { borderColor: lineBorder },
+                    selectedOrderId === order.id && { backgroundColor: colors.tint + '0F' },
+                  ]}
+                  onPress={() => {
+                    setSelectedOrderId(order.id);
+                    setOrderPickerVisible(false);
+                  }}
+                >
+                  <ThemedView style={sm.orderOptionBody}>
+                    <ThemedText style={[sm.orderOptionText, { color: colors.text }]}>{order.orderName}</ThemedText>
+                    <ThemedText
+                      style={[
+                        sm.orderOptionSubtext,
+                        { color: (colors as { textSecondary?: string }).textSecondary ?? colors.icon },
+                      ]}
+                    >
+                      {customer?.name || (language === 'he' ? 'ללא לקוח' : '—')} · {order.date}
+                    </ThemedText>
+                  </ThemedView>
+                  {selectedOrderId === order.id ? (
+                    <IconSymbol name="checkmark.circle.fill" size={20} color={colors.tint} />
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+      </SheetModal>
     </ThemedView>
   );
 }
@@ -768,86 +811,90 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 20,
-    paddingTop: 60,
-    paddingBottom: 16,
+    paddingHorizontal: 16,
+    paddingTop: 52,
+    paddingBottom: 10,
   },
   title: {
-    marginBottom: 4,
+    marginBottom: 0,
   },
   profileCatalogLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginHorizontal: 20,
-    marginBottom: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   profileCatalogLinkText: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
   },
   searchContainer: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   searchInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    minHeight: 48,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
   searchIcon: {
-    marginRight: 12,
+    marginRight: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15,
     paddingVertical: 0,
     textAlign: 'right',
   },
   clearButton: {
     padding: 4,
-    marginLeft: 8,
+    marginLeft: 4,
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
-    gap: 20,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    gap: 12,
+    paddingBottom: 28,
   },
   orderSelector: {
-    gap: 12,
+    gap: 6,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 8,
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 4,
   },
   orderButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 16,
-    minHeight: 56,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    minHeight: 48,
   },
   orderButtonText: {
-    fontSize: 16,
-    fontWeight: '500',
+    fontSize: 15,
+    fontWeight: '400',
   },
   orderInfo: {
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 8,
   },
   infoRow: {
     flexDirection: 'row',
@@ -912,9 +959,9 @@ const styles = StyleSheet.create({
   },
   tableFooter: {
     flexDirection: 'row',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderTopWidth: 2,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   tableFooterText: {
     fontSize: 16,
@@ -938,56 +985,6 @@ const styles = StyleSheet.create({
     opacity: 0.7,
     textAlign: 'center',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    justifyContent: 'flex-end',
-  },
-  pickerModalContent: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '70%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.1)',
-  },
-  orderOption: {
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: 8,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  orderOptionText: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  orderOptionSubtext: {
-    fontSize: 14,
-    opacity: 0.7,
-    marginTop: 4,
-  },
-  emptyPickerContainer: {
-    padding: 40,
-    alignItems: 'center',
-  },
-  emptyPickerText: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  emptyPickerSubtext: {
-    fontSize: 14,
-    opacity: 0.7,
-  },
   viewModeSelector: {
     marginTop: 16,
     gap: 12,
@@ -1002,13 +999,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   viewModeButtonText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  materialsVerticalList: {
+    flexDirection: 'column',
+    gap: 16,
+    marginTop: 12,
+  },
+  materialCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 16,
+    paddingVertical: 14,
+  },
+  materialCardLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  materialCardValue: {
+    fontSize: 16,
+  },
+  materialCardShapeSlot: {
+    width: '100%',
+    minHeight: 80,
+    maxHeight: 140,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  materialCardImage: {
+    width: '100%',
+    height: 120,
+  },
+  materialCardPlaceholder: {
+    fontSize: 14,
+  },
+  materialCardTotal: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    padding: 14,
+    alignItems: 'center',
+    marginTop: 8,
   },
 });

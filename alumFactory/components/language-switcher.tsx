@@ -1,3 +1,4 @@
+import { SheetModal } from '@/components/sheet-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -5,7 +6,7 @@ import { Colors } from '@/constants/theme';
 import { useLanguage, Language } from '@/contexts/language-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import React, { useState } from 'react';
-import { Modal, Platform, StyleSheet, TouchableOpacity } from 'react-native';
+import { StyleSheet, TouchableOpacity } from 'react-native';
 
 export function LanguageSwitcher() {
   const colorScheme = useColorScheme();
@@ -38,57 +39,41 @@ export function LanguageSwitcher() {
         <IconSymbol name="chevron.down" size={16} color={colors.icon} />
       </TouchableOpacity>
 
-      <Modal
+      <SheetModal
         visible={modalVisible}
-        animationType="fade"
-        transparent={true}
-        onRequestClose={() => setModalVisible(false)}
+        onClose={() => setModalVisible(false)}
+        title={t('lang.selectLanguage')}
+        size="compact"
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setModalVisible(false)}
-        >
-          <ThemedView
-            style={[styles.modalContent, { backgroundColor: colors.background }]}
-            onStartShouldSetResponder={() => true}
-          >
-            <ThemedView style={styles.modalHeader}>
-              <ThemedText type="subtitle">{t('lang.selectLanguage')}</ThemedText>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <IconSymbol name="xmark.circle.fill" size={24} color={colors.icon} />
-              </TouchableOpacity>
-            </ThemedView>
-
-            {languages.map((lang) => (
-              <TouchableOpacity
-                key={lang.code}
+        <ThemedView style={styles.modalBody}>
+          {languages.map((lang) => (
+            <TouchableOpacity
+              key={lang.code}
+              style={[
+                styles.languageOption,
+                {
+                  backgroundColor: language === lang.code ? colors.tint + '20' : 'transparent',
+                  borderColor: language === lang.code ? colors.tint : colors.icon + '30',
+                },
+              ]}
+              onPress={() => handleLanguageChange(lang.code)}
+            >
+              <ThemedText style={styles.flag}>{lang.flag}</ThemedText>
+              <ThemedText
                 style={[
-                  styles.languageOption,
-                  {
-                    backgroundColor: language === lang.code ? colors.tint + '20' : 'transparent',
-                    borderColor: language === lang.code ? colors.tint : colors.icon + '30',
-                  },
+                  styles.languageOptionText,
+                  { color: language === lang.code ? colors.tint : colors.text },
                 ]}
-                onPress={() => handleLanguageChange(lang.code)}
               >
-                <ThemedText style={styles.flag}>{lang.flag}</ThemedText>
-                <ThemedText
-                  style={[
-                    styles.languageOptionText,
-                    { color: language === lang.code ? colors.tint : colors.text },
-                  ]}
-                >
-                  {lang.name}
-                </ThemedText>
-                {language === lang.code && (
-                  <IconSymbol name="chevron.right" size={20} color={colors.tint} />
-                )}
-              </TouchableOpacity>
-            ))}
-          </ThemedView>
-        </TouchableOpacity>
-      </Modal>
+                {lang.name}
+              </ThemedText>
+              {language === lang.code && (
+                <IconSymbol name="chevron.right" size={20} color={colors.tint} />
+              )}
+            </TouchableOpacity>
+          ))}
+        </ThemedView>
+      </SheetModal>
     </>
   );
 }
@@ -110,38 +95,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContent: {
-    borderRadius: 16,
-    padding: 20,
-    width: '100%',
-    maxWidth: 300,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 8,
-      },
-    }),
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.1)',
+  modalBody: {
+    paddingTop: 4,
   },
   languageOption: {
     flexDirection: 'row',

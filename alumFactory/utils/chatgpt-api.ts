@@ -10,12 +10,19 @@ export interface ChatGPTResponse {
   error?: string;
 }
 
+export interface CallChatGPTOptions {
+  /** טקסט מסודר של מוצרי המשתמש — נשלח ב־system prompt */
+  productCatalogContext?: string;
+  language?: 'he' | 'en';
+}
+
 /**
  * Call OpenAI ChatGPT API to generate a response
  */
 export const callChatGPT = async (
   query: string,
-  conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }> = []
+  conversationHistory: { role: 'user' | 'assistant'; content: string }[] = [],
+  options?: CallChatGPTOptions
 ): Promise<ChatGPTResponse> => {
   // Check if API key is configured
   if (!OPENAI_API_KEY) {
@@ -26,10 +33,30 @@ export const callChatGPT = async (
   }
 
   try {
+    const lang = options?.language ?? 'en';
+    const langRule =
+      lang === 'he'
+        ? 'Answer in Hebrew when the user writes in Hebrew; match the user\'s language otherwise.'
+        : 'Answer in English when the user writes in English; match the user\'s language otherwise.';
+
+    let systemContent =
+      'You are a helpful AI assistant for AlumFactory (aluminum / windows factory software). ' +
+      'Give clear, concise, accurate answers. Be friendly. If you lack information, say so honestly.\n' +
+      langRule;
+
+    if (options?.productCatalogContext?.trim()) {
+      systemContent +=
+        '\n\n--- User product catalog (authoritative for questions about THEIR products, SKUs, prices, categories) ---\n' +
+        options.productCatalogContext.trim() +
+        '\n--- End catalog ---\n' +
+        'For questions about this user\'s products, rely ONLY on the catalog above. If a product is not listed, say it does not appear in their catalog. ' +
+        'You may still give general industry advice when not specific to their list.';
+    }
+
     const messages = [
       {
         role: 'system' as const,
-        content: 'You are ChatGPT, a helpful AI assistant. Provide clear, concise, and accurate responses to user questions. Be conversational, friendly, and informative. If you don\'t know something, say so honestly.',
+        content: systemContent,
       },
       ...conversationHistory,
       {
@@ -104,7 +131,7 @@ export const callChatGPT = async (
  */
 export const generateChatGPTWithSearch = async (
   query: string,
-  searchResults?: Array<{ title: string; snippet: string; link: string }>
+  searchResults?: { title: string; snippet: string; link: string }[]
 ): Promise<ChatGPTResponse> => {
   // Build context from search results if available
   let context = '';
@@ -118,5 +145,5 @@ export const generateChatGPTWithSearch = async (
 
   const enhancedQuery = query + context;
 
-  return await callChatGPT(enhancedQuery);
+  return await callChatGPT(enhancedQuery, [], undefined);
 };

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, ReactNode, useEffect } from 'react';
 import { storage } from '@/utils/storage';
 import { authAPI } from '@/utils/api';
 
@@ -7,15 +7,18 @@ interface User {
   email: string;
   name: string;
   factoryName?: string;
+  role?: string;
 }
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<{ success: boolean; user?: User }>;
   signup: (name: string, email: string, password: string, factoryName?: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
+  /** Sync user from storage/API (e.g. after login when navigating to tabs before state flushed) */
+  reloadUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -27,6 +30,7 @@ function normalizeUser(raw: any): User {
     email: String(raw?.email ?? ''),
     name: String(raw?.name ?? raw?.full_name ?? ''),
     factoryName: raw?.factoryName || raw?.factory_name || undefined,
+    role: raw?.role != null ? String(raw.role) : undefined,
   };
 }
 
@@ -73,14 +77,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  const login = async (email: string, password: string): Promise<{ success: boolean; user?: User }> => {
     try {
       console.log('Attempting login for:', email);
 
       const response = await authAPI.login(email, password);
       console.log('Login response:', JSON.stringify(response, null, 2));
 
-      if (!response?.success) return false;
+      if (!response?.success) return { success: false };
 
       // ✅ 1) לשמור token (אם השרת מחזיר)
       const token =
@@ -93,25 +97,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await storage.setItem('token', String(token));
       } else {
         console.warn('Login success BUT no token returned from server.');
+        return { success: false };
       }
 
-      // ✅ 2) לנרמל user
+      // ✅ 2) לנרמל user – מהתשובה או מ-/auth/me אם אין user בתשובה
+      let normalized: User | null = null;
       const rawUser = response?.data?.user;
-      if (!rawUser) return false;
+      if (rawUser) {
+        normalized = normalizeUser(rawUser);
+      } else {
+        try {
+          const meResponse = await authAPI.getCurrentUser();
+          if (meResponse?.success && meResponse?.data?.user) {
+            normalized = normalizeUser(meResponse.data.user);
+          }
+        } catch (e) {
+          console.warn('Login: no user in response, getCurrentUser failed', e);
+        }
+      }
 
-      const normalized = normalizeUser(rawUser);
+      if (!normalized) {
+        console.warn('Login: could not get user data');
+        return { success: false };
+      }
 
-      // Set user state first
       setUser(normalized);
       await storage.setItem('user', JSON.stringify(normalized));
-      
+
       console.log('✅ User state updated:', normalized);
       console.log('✅ Login completed successfully');
 
-      return true;
+      return { success: true, user: normalized };
     } catch (error: any) {
       console.error('Login error:', error?.message || error);
-      return false;
+      return { success: false };
     }
   };
 
@@ -172,6 +191,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const reloadUser = useCallback(async (): Promise<void> => {
+    await loadUser();
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -181,6 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         signup,
         logout,
+        reloadUser,
       }}
     >
       {children}

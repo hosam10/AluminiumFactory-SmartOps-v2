@@ -32,7 +32,7 @@ exports.protect = async (req, res, next) => {
         });
       }
 
-      req.user = { id: user.user_id };
+      req.user = { id: user.user_id, role: user.role || 'user' };
       next();
     } catch (err) {
       return res.status(401).json({
@@ -44,6 +44,19 @@ exports.protect = async (req, res, next) => {
     return res.status(500).json({
       success: false,
       message: 'Server error',
+    });
+  }
+};
+
+// Admin only - must be used after protect (role from DB may be "Admin" or "admin")
+exports.requireAdmin = (req, res, next) => {
+  const role = (req.user && req.user.role && String(req.user.role).toLowerCase()) || '';
+  if (role === 'admin') {
+    next();
+  } else {
+    return res.status(403).json({
+      success: false,
+      message: 'Admin access required',
     });
   }
 };

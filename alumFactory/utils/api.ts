@@ -357,3 +357,38 @@ export const measurementTypesAPI = {
   },
 };
 
+// Admin API (requires admin role token)
+export const adminAPI = {
+  getUsers: async () => {
+    const response = await apiRequest('/admin/users');
+    return response;
+  },
+  setUserActive: async (userId: number, isActive: boolean) => {
+    const response = await apiRequest(`/admin/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive }),
+    });
+    return response;
+  },
+  setUserRole: async (userId: number, role: string) => {
+    const response = await apiRequest(`/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+    return response;
+  },
+  createUser: async (data: { name: string; email: string; password: string; factoryName?: string; role?: string }) => {
+    const response = await apiRequest('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: data.name,
+        email: data.email,
+        password: data.password,
+        factoryName: data.factoryName || undefined,
+        role: data.role || 'Staff',
+      }),
+    });
+    return response;
+  },
+};
+

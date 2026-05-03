@@ -31,6 +31,7 @@ const MAPPING = {
   'pencil': 'edit',
   'trash': 'delete',
   'xmark.circle.fill': 'cancel',
+  xmark: 'close',
   'chevron.down': 'keyboard-arrow-down',
   'chevron.up': 'keyboard-arrow-up',
   'envelope': 'email',
@@ -48,6 +49,15 @@ const MAPPING = {
   'arrow.clockwise': 'refresh',
   'arrow.up.circle.fill': 'send',
   'building.2': 'business',
+  /** תאריך / סשן */
+  calendar: 'event',
+  /** תוכנית חיתוך / גזירה */
+  scissors: 'content-cut',
+  'photo.stack': 'collections',
+  'photo.badge.plus': 'add-photo-alternate',
+  'square.stack.3d.up.fill': 'layers',
+  'square.stack.3d.up': 'layers',
+  'checkmark.circle.fill': 'check-circle',
 } as IconMapping;
 
 /**

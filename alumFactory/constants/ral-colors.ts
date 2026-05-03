@@ -1,6 +1,5 @@
 /**
- * RAL colors for advanced window builder (הוספת חלון מתקדמת)
- * קוד RAL, שם בעברית, hex לתצוגה
+ * צבעי מסגרת (RAL + קודי קטלוג) לבונה חלון מתקדם / מדידות
  */
 export interface RALColor {
   name: string;
@@ -24,6 +23,8 @@ export const RAL_COLORS: RALColor[] = [
   { name: 'אדום-חום', code: 'RAL 3011', hex: '#722A2B' },
   { name: 'כחול פלדה', code: 'RAL 5011', hex: '#0E4C92' },
   { name: 'כחול-אפור', code: 'RAL 5008', hex: '#3D4658' },
+  /** קוד קטלוגי 1200 – גוון כחול־מתכתי (התאמה לדוגמית במפעל) */
+  { name: '1200 – כחול מתכתי', code: '1200', hex: '#4A6B85' },
   { name: 'ירוק רכבה', code: 'RAL 6005', hex: '#0F4336' },
   { name: 'ירוק אשוח', code: 'RAL 6009', hex: '#27352A' },
   { name: 'ירוק כרום', code: 'RAL 6020', hex: '#2D3D24' },

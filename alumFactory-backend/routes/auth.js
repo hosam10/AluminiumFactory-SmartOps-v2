@@ -140,6 +140,16 @@ router.post('/login', [
       });
     }
 
+    // 3) Check is_active: 0 = blocked, cannot login
+    const isActive = user.is_active !== undefined ? Number(user.is_active) : 1;
+    if (isActive === 0) {
+      console.log('❌ Login blocked: User is_active = 0 for email:', email);
+      return res.status(403).json({
+        success: false,
+        message: 'Account is disabled. Contact administrator.',
+      });
+    }
+
     console.log('✅ Password verified successfully');
 
     // Generate token
