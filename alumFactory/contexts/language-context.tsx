@@ -25,17 +25,28 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.materials': 'חומרים',
     'nav.cuttingPlan': 'תוכנית חיתוך',
 
-    // Cutting plan (פרופילים לפי מס׳ + צבע – אריזה למוט 6 מ׳)
+    // Cutting plan – ניסוח ברור למנהל / משמר
     'cuttingPlan.title': 'תוכנית חיתוך פרופילים',
+    'cuttingPlan.subtitle': 'חלוקת אורכים למוטות — לפי מדידות והזמנה',
+    'cuttingPlan.introTitle': 'למה משמש המסך?',
+    'cuttingPlan.introBody':
+      'כאן רואים איך לחלק את כל אורכי הפרופילים הנדרשים למוטות (ברים) באורך סטנדרטי של 6 מטר (6000 מ״מ). הנתונים מגיעים מהמדידות ובנוסחאות המוצר. כל שורה בתוך פרופיל היא מוט אחד: רצף אורכי החיתוך באותו מוט, כמה נוצל מהמוט ומה נשאר כשארית. זה מאפשר להעריך כמה ברים צריך, לתאם ייצור ולהקטין בזבוז.',
+    'cuttingPlan.flowStep1': 'בוחרים לקוח',
+    'cuttingPlan.flowStep2': 'בוחרים הזמנה',
+    'cuttingPlan.flowStep3': 'מסכים ומדפיסים לעבודה',
+    'cuttingPlan.afterOrderHint':
+      'להלן פירוט לפי כל חלון בהזמנה. לכל מספר פרופיל וצבע מוצגות בנפרד רשימות המוטות.',
+    'cuttingPlan.summaryHeading': 'סיכום כולל להזמנה',
+    'cuttingPlan.eachBarRowMeans': 'כל שורה = מוט אחד (סדר החיתוכים באותו בר):',
     'cuttingPlan.hint':
-      'נבחרים לקוח והזמנה. כל חלון (מדידה) בנפרד; לכל פרופיל וצבע – אריזה למוט 6 מ״מ (FFD).',
-    'cuttingPlan.barLength': 'אורך מוט',
-    'cuttingPlan.totalRods': 'סה״כ מוטות',
+      'נבחרים לקוח והזמנה. כל חלון (מדידה) בנפרד; לכל פרופיל וצבע — חלוקה למוטות באורך 6 מטר (6000 מ״מ).',
+    'cuttingPlan.barLength': 'אורך בר פרופיל סטנדרטי',
+    'cuttingPlan.totalRods': 'כמה מוטות (ברים) נדרשים',
     'cuttingPlan.totalCuts': 'סה״כ חיתוכים',
-    'cuttingPlan.totalWaste': 'סה״כ שארית',
+    'cuttingPlan.totalWaste': 'סה״כ שאריות (במ״מ)',
     'cuttingPlan.empty': 'אין פרופילים מחושבים להזמנה זו (בדוק מדידות ונוסחאות מוצר).',
     'cuttingPlan.printError': 'בחר הזמנה להדפסה',
-    'cuttingPlan.openMaterials': 'הזמנת חומרים – אותה הזמנה',
+    'cuttingPlan.openMaterials': 'מעבר להזמנת חומרים לאותה הזמנה',
     'cuttingPlan.noCutsForWindow': 'אין חיתוכי פרופיל למדידה זו',
 
     // Common
@@ -77,6 +88,8 @@ const translations: Record<Language, Record<string, string>> = {
     'dashboard.colStatus': 'סטטוס',
     'dashboard.search': 'חיפוש',
     'dashboard.searchHint': 'הזמנות, לקוחות ומוצרים',
+    'dashboard.logoutConfirmTitle': 'התנתקות',
+    'dashboard.logoutConfirmMessage': 'להתנתק מהמערכת?',
     'dashboard.useToolbar': 'השתמש בסרגל הכלים למעלה כדי לנווט לחלקים שונים של האפליקציה',
     
     // Materials
@@ -369,17 +382,28 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.materials': 'Materials',
     'nav.cuttingPlan': 'Cutting plan',
 
-    // Cutting plan
+    // Cutting plan – plain language for supervisors
     'cuttingPlan.title': 'Profile cutting plan',
+    'cuttingPlan.subtitle': 'How lengths are packed onto bars — from measurements & order',
+    'cuttingPlan.introTitle': 'What is this screen for?',
+    'cuttingPlan.introBody':
+      'This shows how to spread all required profile lengths onto standard 6 m (6000 mm) bars. Numbers come from measurements and product formulas. Each row under a profile is one bar: the sequence of cut lengths on that bar, how much of the bar is used, and what is left as offcut. That helps estimate how many bars to buy or cut, plan production, and reduce waste.',
+    'cuttingPlan.flowStep1': 'Pick a customer',
+    'cuttingPlan.flowStep2': 'Pick an order',
+    'cuttingPlan.flowStep3': 'Review and print for the shop',
+    'cuttingPlan.afterOrderHint':
+      'Below is a breakdown per window in the order. Each profile number and color has its own bar list.',
+    'cuttingPlan.summaryHeading': 'Order totals',
+    'cuttingPlan.eachBarRowMeans': 'Each row = one bar (cuts on that bar in order):',
     'cuttingPlan.hint':
-      'Pick a customer and order. Cuts are taken from measurements per profile # and color; packing into 6 m bars reduces waste (FFD).',
-    'cuttingPlan.barLength': 'Bar length',
-    'cuttingPlan.totalRods': 'Total bars',
+      'Choose customer and order. Each window (measurement) is separate; for each profile # and color lengths are packed onto 6 m (6000 mm) bars.',
+    'cuttingPlan.barLength': 'Standard profile bar length',
+    'cuttingPlan.totalRods': 'Bars needed',
     'cuttingPlan.totalCuts': 'Total cuts',
-    'cuttingPlan.totalWaste': 'Total offcut',
+    'cuttingPlan.totalWaste': 'Total offcut (mm)',
     'cuttingPlan.empty': 'No profile cuts for this order (check measurements and product formulas).',
     'cuttingPlan.printError': 'Select an order to print',
-    'cuttingPlan.openMaterials': 'Materials order – same order',
+    'cuttingPlan.openMaterials': 'Open materials list for this order',
     'cuttingPlan.noCutsForWindow': 'No profile cuts for this measurement',
 
     // Common
@@ -421,6 +445,8 @@ const translations: Record<Language, Record<string, string>> = {
     'dashboard.colStatus': 'Status',
     'dashboard.search': 'Search',
     'dashboard.searchHint': 'Orders, customers, and products',
+    'dashboard.logoutConfirmTitle': 'Sign out',
+    'dashboard.logoutConfirmMessage': 'Are you sure you want to sign out?',
     'dashboard.useToolbar': 'Use the toolbar above to navigate to different sections of the application',
     
     // Materials

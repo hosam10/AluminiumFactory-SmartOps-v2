@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, ScrollView, View, Pressable, useWindowDimensions } from 'react-native';
+import { Alert, Platform, StyleSheet, ScrollView, View, Pressable, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -114,10 +114,23 @@ export default function DashboardScreen() {
     }
   }, [language]);
 
-  const handleLogout = React.useCallback(async () => {
+  const performLogout = React.useCallback(async () => {
     await logout();
     router.replace('/login' as any);
   }, [logout, router]);
+
+  const handleLogoutPress = React.useCallback(() => {
+    Alert.alert(t('dashboard.logoutConfirmTitle'), t('dashboard.logoutConfirmMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('measurements.toolbar.logout'),
+        style: 'destructive',
+        onPress: () => {
+          void performLogout();
+        },
+      },
+    ]);
+  }, [t, performLogout]);
 
   const brandTitle = React.useMemo(() => {
     const base = factoryName || 'HMCompany';
@@ -443,7 +456,7 @@ export default function DashboardScreen() {
       <View style={[styles.sideNavFooter, { borderTopColor: borderLight }]}>
         <LanguageSwitcher />
         <Pressable
-          onPress={handleLogout}
+          onPress={handleLogoutPress}
           style={({ pressed }) => [
             styles.sideLogoutBtn,
             {

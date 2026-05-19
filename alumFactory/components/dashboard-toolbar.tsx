@@ -15,7 +15,7 @@ const isMobile = SCREEN_WIDTH < 768;
 interface ToolbarItem {
   labelKey: string;
   route: string;
-  icon: 'cube.box.fill' | 'doc.text.fill' | 'person.2.fill' | 'ruler.fill';
+  icon: 'cube.box.fill' | 'doc.text.fill' | 'person.2.fill' | 'ruler.fill' | 'cube.box' | 'scissors';
 }
 
 const toolbarItems: ToolbarItem[] = [
@@ -23,6 +23,8 @@ const toolbarItems: ToolbarItem[] = [
   { labelKey: 'measurements.toolbar.orders', route: '/(tabs)/orders', icon: 'doc.text.fill' },
   { labelKey: 'measurements.toolbar.customers', route: '/(tabs)/customers', icon: 'person.2.fill' },
   { labelKey: 'measurements.toolbar.measurements', route: '/(tabs)/measurements', icon: 'ruler.fill' },
+  { labelKey: 'nav.materials', route: '/(tabs)/materials', icon: 'cube.box' },
+  { labelKey: 'nav.cuttingPlan', route: '/(tabs)/cutting-plan', icon: 'scissors' },
 ];
 
 export function DashboardToolbar() {
