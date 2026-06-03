@@ -623,7 +623,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       console.error('Error adding measurement:', error);
       const msg = error?.message || '';
       if (msg === 'Failed to fetch' || msg.includes('Network request failed') || msg.includes('לא ניתן להתחבר לשרת')) {
-        throw new Error('לא ניתן להתחבר לשרת. וודא שהשרת פועל (למשל localhost:3000) ושה־EXPO_PUBLIC_API_URL נכון.');
+        throw new Error('לא ניתן להתחבר לשרת. בדוק חיבור לאינטרנט ונסה שוב.');
       }
       throw error;
     }

@@ -1,17 +1,19 @@
 /**
- * API service for connecting to the backend
- * דפדפן (localhost) → תמיד localhost:3000. Expo Go (טלפון) → EXPO_PUBLIC_API_URL (IP של המחשב)
+ * API service for connecting to the backend (Railway production).
+ * All requests use `${API_BASE_URL}/api/...`.
  */
 
-import { Platform } from 'react-native';
+export const API_BASE_URL = 'https://aluminiumfactory-smartops-v2-production.up.railway.app';
 
-const API_BASE_URL =
-  Platform.OS === 'web'
-    ? 'http://localhost:3000/api'
-    : (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000/api');
+function toApiPath(endpoint: string): string {
+  if (endpoint.startsWith('/api/') || endpoint === '/api') {
+    return endpoint;
+  }
+  return `/api${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+}
 
 if (__DEV__) {
-  console.log('API_BASE_URL:', API_BASE_URL, Platform.OS === 'web' ? '(דפדפן)' : '(Expo Go)');
+  console.log('API_BASE_URL:', API_BASE_URL);
 }
 
 // Get token from storage
@@ -66,7 +68,7 @@ const apiRequest = async (
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const url = `${API_BASE_URL}${endpoint}`;
+  const url = `${API_BASE_URL}${toApiPath(endpoint)}`;
   const controller = new AbortController();
   let timeoutId: ReturnType<typeof setTimeout> | null = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -127,10 +129,9 @@ const apiRequest = async (
     const isNetwork =
       msg === 'Failed to fetch' || msg.includes('Network request failed') || msg.includes('Load failed');
     if (isTimeout || isNetwork) {
-      const hint = !API_BASE_URL.includes('localhost')
-        ? ' וודא: 1) הבקאנד רץ (npm start ב-alumFactory-backend). 2) הטלפון והמחשב באותו Wi‑Fi. 3) ב-.env EXPO_PUBLIC_API_URL עם אותו IP שמופיע ב-Metro (exp://...). 4) חומת אש לא חוסמת פורט 3000.'
-        : ' וודא שהבקאנד רץ (פורט 3000).';
-      throw new Error(`לא ניתן להתחבר לשרת (${isTimeout ? 'timeout' : 'רשת'}). ${API_BASE_URL}.${hint}`);
+      throw new Error(
+        `לא ניתן להתחבר לשרת (${isTimeout ? 'timeout' : 'רשת'}). ${API_BASE_URL}${toApiPath(endpoint)}. בדוק חיבור לאינטרנט ונסה שוב.`
+      );
     }
     if (error.message) {
       throw error;
@@ -164,7 +165,7 @@ export const authAPI = {
 
   login: async (email: string, password: string) => {
     try {
-      console.log('Calling login API:', `${API_BASE_URL}/auth/login`);
+      console.log('Calling login API:', `${API_BASE_URL}${toApiPath('/auth/login')}`);
       console.log('Login payload:', { email, password: '***' });
       
       const response = await apiRequest('/auth/login', {
@@ -189,7 +190,7 @@ export const authAPI = {
       console.error('Login API error:', error);
       console.error('Error details:', {
         message: error.message,
-        apiUrl: `${API_BASE_URL}/auth/login`,
+        apiUrl: `${API_BASE_URL}${toApiPath('/auth/login')}`,
         stack: error.stack,
       });
       throw error;
