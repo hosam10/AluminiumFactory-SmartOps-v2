@@ -25,34 +25,46 @@ export default function SignupScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
-  const handleSignup = async () => {
-    if (!name.trim() || !email.trim() || !password.trim() || !confirmPassword.trim()) {
-      Alert.alert(t('measurements.alertError'), t('signup.errorFill'));
-      return;
-    }
-    if (password !== confirmPassword) {
-      Alert.alert(t('measurements.alertError'), t('signup.errorPasswordMatch'));
-      return;
-    }
-    if (password.length < 6) {
-      Alert.alert(t('measurements.alertError'), t('signup.errorPasswordLength'));
-      return;
-    }
-    setIsLoading(true);
-    const result = await signup(name.trim(), email.trim(), password, factoryName.trim() || undefined);
-    setIsLoading(false);
-    if (result.success) {
-      Alert.alert(t('measurements.alertSuccess'), t('signup.success'), [
-        { text: t('signup.ok'), onPress: () => router.replace('/(tabs)/dashboard') },
-      ]);
-    } else {
-      Alert.alert(t('measurements.alertError'), result.message || t('signup.errorGeneric'));
-    }
-  };
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const borderColor = (colors as { border?: string }).border ?? colors.icon + '50';
   const cardBg = (colors as { backgroundElevated?: string }).backgroundElevated ?? colors.background;
+
+  const handleSignup = async () => {
+    setPageError(null);
+    if (!name.trim() || !email.trim() || !password.trim() || !confirmPassword.trim()) {
+      setPageError(t('signup.errorFill'));
+      return;
+    }
+    if (password !== confirmPassword) {
+      setPageError(t('signup.errorPasswordMatch'));
+      return;
+    }
+    if (password.length < 6) {
+      setPageError(t('signup.errorPasswordLength'));
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const result = await signup(
+        name.trim(),
+        email.trim().toLowerCase(),
+        password,
+        factoryName.trim() || undefined
+      );
+      if (result.success) {
+        Alert.alert(t('measurements.alertSuccess'), t('signup.success'), [
+          { text: t('signup.ok'), onPress: () => router.replace('/(tabs)/dashboard') },
+        ]);
+      } else {
+        setPageError(result.message || t('signup.errorGeneric'));
+      }
+    } catch {
+      setPageError(t('signup.errorGeneric'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
     <ThemedView style={styles.screen}>
@@ -66,13 +78,20 @@ export default function SignupScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.content}>
-            {/* Back */}
+          <View
+            style={[
+              styles.content,
+              language === 'he' && Platform.OS !== 'web' ? { direction: 'rtl' as const } : undefined,
+            ]}
+          >
             <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
-              <IconSymbol name="chevron.left" size={28} color={colors.text} />
+              <IconSymbol
+                name={language === 'he' ? 'chevron.right' : 'chevron.left'}
+                size={28}
+                color={colors.text}
+              />
             </TouchableOpacity>
 
-            {/* Header */}
             <View style={styles.header}>
               <View style={[styles.logoWrap, { backgroundColor: colors.tint + '22' }]}>
                 <IconSymbol name="person.badge.plus" size={72} color={colors.tint} />
@@ -88,8 +107,30 @@ export default function SignupScreen() {
               </ThemedText>
             </View>
 
-            {/* Form card */}
-            <View style={[styles.card, { backgroundColor: cardBg, borderColor }]}>
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: cardBg,
+                  borderColor: `${colors.tint}4D`,
+                  ...Platform.select({
+                    ios: {
+                      shadowColor: colors.tint,
+                      shadowOffset: { width: 0, height: 12 },
+                      shadowOpacity: colorScheme === 'dark' ? 0.35 : 0.28,
+                      shadowRadius: 28,
+                    },
+                    android: { elevation: 12 },
+                    default: {
+                      shadowColor: colors.tint,
+                      shadowOffset: { width: 0, height: 8 },
+                      shadowOpacity: 0.2,
+                      shadowRadius: 20,
+                    },
+                  }),
+                },
+              ]}
+            >
               <View style={styles.inputGroup}>
                 <ThemedText style={[styles.label, { color: colors.text }]}>{t('signup.fullName')}</ThemedText>
                 <View style={[styles.inputRow, { borderColor }]}>
@@ -99,7 +140,7 @@ export default function SignupScreen() {
                     placeholder={t('signup.enterName')}
                     placeholderTextColor={colors.icon}
                     value={name}
-                    onChangeText={setName}
+                    onChangeText={(v) => { setName(v); setPageError(null); }}
                     autoCapitalize="words"
                     autoComplete="name"
                   />
@@ -130,7 +171,7 @@ export default function SignupScreen() {
                     placeholder={t('signup.email')}
                     placeholderTextColor={colors.icon}
                     value={email}
-                    onChangeText={setEmail}
+                    onChangeText={(v) => { setEmail(v); setPageError(null); }}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoComplete="email"
@@ -139,15 +180,15 @@ export default function SignupScreen() {
               </View>
 
               <View style={styles.inputGroup}>
-                <ThemedText style={[styles.label, { color: colors.text }]}>{language === 'he' ? 'סיסמה' : 'Password'}</ThemedText>
+                <ThemedText style={[styles.label, { color: colors.text }]}>{t('signup.password')}</ThemedText>
                 <View style={[styles.inputRow, { borderColor }]}>
                   <IconSymbol name="lock" size={24} color={colors.icon} style={styles.inputIcon} />
                   <TextInput
                     style={[styles.input, styles.passwordInput, { color: colors.text }]}
-                    placeholder={language === 'he' ? 'הזן סיסמה' : 'Enter your password'}
+                    placeholder={t('signup.enterPassword')}
                     placeholderTextColor={colors.icon}
                     value={password}
-                    onChangeText={setPassword}
+                    onChangeText={(v) => { setPassword(v); setPageError(null); }}
                     secureTextEntry={!showPassword}
                     autoCapitalize="none"
                     autoComplete="password-new"
@@ -167,13 +208,21 @@ export default function SignupScreen() {
                     placeholder={t('signup.confirmPasswordPlaceholder')}
                     placeholderTextColor={colors.icon}
                     value={confirmPassword}
-                    onChangeText={setConfirmPassword}
+                    onChangeText={(v) => { setConfirmPassword(v); setPageError(null); }}
                     secureTextEntry={!showConfirmPassword}
                     autoCapitalize="none"
                     autoComplete="password-new"
                   />
-                  <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeBtn} hitSlop={12}>
-                    <IconSymbol name={showConfirmPassword ? 'eye.slash' : 'eye'} size={24} color={colors.icon} />
+                  <TouchableOpacity
+                    onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                    style={styles.eyeBtn}
+                    hitSlop={12}
+                  >
+                    <IconSymbol
+                      name={showConfirmPassword ? 'eye.slash' : 'eye'}
+                      size={24}
+                      color={colors.icon}
+                    />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -189,6 +238,13 @@ export default function SignupScreen() {
                 </ThemedText>
               </TouchableOpacity>
             </View>
+
+            {pageError ? (
+              <View style={[styles.errorBox, { backgroundColor: colors.error + '18', borderColor: colors.error + '50' }]}>
+                <IconSymbol name="exclamationmark.triangle.fill" size={24} color={colors.error} />
+                <ThemedText style={[styles.errorText, { color: colors.error }]}>{pageError}</ThemedText>
+              </View>
+            ) : null}
 
             <View style={styles.footer}>
               <ThemedText style={[styles.footerText, { color: colors.textSecondary }]}>{t('signup.hasAccount')} </ThemedText>
@@ -212,7 +268,6 @@ const styles = StyleSheet.create({
   content: { maxWidth: 420, width: '100%', alignSelf: 'center', position: 'relative' },
   backBtn: { position: 'absolute', left: 0, top: 0, zIndex: 1, padding: Spacing.xs },
   header: { alignItems: 'center', marginBottom: Spacing.xl, marginTop: 36 },
-  appName: { marginBottom: Spacing.sm, letterSpacing: 1.2 },
   logoWrap: {
     width: 120,
     height: 120,
@@ -229,14 +284,10 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 22, textAlign: 'center' },
   tagline: { fontSize: 15, textAlign: 'center', marginTop: Spacing.xs, opacity: 0.8 },
   card: {
-    borderWidth: 1,
-    borderRadius: Radius.xl,
-    padding: Spacing.xl,
-    marginBottom: Spacing.xl,
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 12 },
-      android: { elevation: 3 },
-    }),
+    borderWidth: 2,
+    borderRadius: Radius.xl + 4,
+    padding: Spacing.xl + 4,
+    marginBottom: Spacing.lg,
   },
   inputGroup: { marginBottom: Spacing.lg },
   label: { fontSize: 22, fontWeight: '600', marginBottom: Spacing.sm },
@@ -263,6 +314,16 @@ const styles = StyleSheet.create({
     }),
   },
   primaryBtnText: { color: '#fff', fontSize: 22, fontWeight: '700' },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.base,
+    marginBottom: Spacing.lg,
+  },
+  errorText: { flex: 1, fontSize: 18, lineHeight: 26 },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' },
   footerText: { fontSize: 20 },
 });

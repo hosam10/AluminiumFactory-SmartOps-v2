@@ -194,6 +194,17 @@ export default function LoginScreen() {
               </View>
             ) : null}
 
+            <View style={styles.signupFooter}>
+              <ThemedText style={[styles.signupFooterText, { color: colors.textSecondary }]}>
+                {t('login.noAccount')}{' '}
+              </ThemedText>
+              <TouchableOpacity onPress={() => router.push('/signup')} activeOpacity={0.7}>
+                <ThemedText type="bodyStrong" style={{ color: colors.tint, fontSize: 22 }}>
+                  {t('login.signUp')}
+                </ThemedText>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity onPress={() => router.push('/admin')} style={styles.adminLink} activeOpacity={0.7}>
               <IconSymbol name="person.badge.shield.checkmark" size={22} color={colors.textSecondary} />
               <ThemedText style={[styles.adminLinkText, { color: colors.textSecondary }]}>
@@ -273,6 +284,8 @@ const styles = StyleSheet.create({
   },
   errorIcon: {},
   errorText: { flex: 1, fontSize: 19, textAlign: 'center', lineHeight: 26 },
+  signupFooter: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', marginTop: Spacing.lg },
+  signupFooterText: { fontSize: 20 },
   adminLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: Spacing.xl },
   adminLinkText: { fontSize: 21 },
 });

@@ -370,6 +370,9 @@ const translations: Record<Language, Record<string, string>> = {
     'signup.enterName': 'הזן את שמך המלא',
     'signup.enterFactory': 'הזן שם מפעל',
     'signup.ok': 'אישור',
+    'signup.confirmPassword': 'אימות סיסמה',
+    'signup.enterPassword': 'הזן סיסמה',
+    'signup.confirmPasswordPlaceholder': 'הזן שוב את הסיסמה',
   },
   en: {
     // Navigation
