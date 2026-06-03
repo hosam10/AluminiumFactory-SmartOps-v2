@@ -8,7 +8,9 @@ const pool = require('./config/database');
 const app = express();
 
 // Middleware – allow Expo Go / mobile (no Origin or exp://) in development
-const corsOrigins = process.env.CORS_ORIGINS?.split(',').map(s => s.trim()).filter(Boolean);
+const corsOrigins =
+  process.env.CORS_ORIGINS?.split(',').map(s => s.trim()).filter(Boolean) || [];
+
 app.use(cors({
   origin: corsOrigins.length ? corsOrigins : (process.env.NODE_ENV === 'production' ? ['http://localhost:8081', 'http://localhost:19006'] : true),
   credentials: true
